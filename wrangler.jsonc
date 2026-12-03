@@ -17,7 +17,7 @@
     "run_worker_first": ["/api/*", "/cdn-cgi/handler/scheduled"]
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "betterkronofogdenauction", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "betterkronofogdenauction", "database_id": "823ad985-462e-4ce9-aeb7-9c34c2de982f", "migrations_dir": "migrations" }
   ],
   "triggers": { "crons": ["* * * * *"] }
 }

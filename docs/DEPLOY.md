@@ -53,6 +53,8 @@ npx.cmd --no-install wrangler d1 execute DB --remote --command "SELECT status, C
 
 ## Set secrets and publish
 
+The account needs a workers.dev subdomain before Cloudflare accepts the cron trigger (open **Workers & Pages** once in the dashboard), even though `workers_dev` is off. `node scripts/set-secrets.mjs`, run in your own terminal, uploads the Gmail and Tradera values from `.dev.vars` and asks for the two Turnstile keys; it replaces the individual commands below.
+
 Enter values at Wrangler's prompts. On a first launch, accept Wrangler's prompt to create a draft Worker if it appears.
 
 ```powershell
