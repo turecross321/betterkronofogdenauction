@@ -1,0 +1,20 @@
+const playstation5 = /(?<![\p{L}\p{N}])(?:playstation\s*5|ps5)(?![\p{L}\p{N}])/gu
+const playstation5Spellings = ['playstation 5', 'playstation5', 'ps5']
+
+export function normalizeSearchText(text: string): string {
+  return text.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ').trim()
+    .replace(playstation5, 'playstation 5')
+}
+
+// The trigram index stores the original fields, including records from older crawls.
+// Expand aliases into a quoted MATCH expression so all spellings find the same records.
+export function ftsSearchPhrase(text: string): string {
+  const phrase = normalizeSearchText(text)
+  if (!phrase) return ''
+  const quote = (value: string) => `"${value.replaceAll('"', '""')}"`
+  if (phrase === 'playstation') return '("playstation" OR "ps5")'
+  const parts = phrase.split(playstation5)
+  if (parts.length === 1) return quote(phrase)
+  const phrases = playstation5Spellings.map(alias => quote(parts.join(alias)))
+  return `(${phrases.join(' OR ')})`
+}

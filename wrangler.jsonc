@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "betterkronofogdenauction",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-03",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "betterkronofogdenauction", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": ["* * * * *"] }
+}
