@@ -436,7 +436,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .pickup-address { display: grid; gap: 2px; }
 .pickup-address strong { color: var(--ink); }
 .pickup-address span { color: var(--muted); font-size: .88rem; white-space: normal; }
-.detail-map { height: 220px; border: 1px solid var(--line); border-radius: 12px; isolation: isolate; background: var(--image); }
+.detail-map { height: 380px; border: 1px solid var(--line); border-radius: 12px; isolation: isolate; background: var(--image); }
 .detail-map .pickup-marker.single { border: 3px solid var(--panel); border-radius: 50%; background: var(--accent); box-shadow: 0 1px 4px #0006; }
 .external-link { justify-self: start; }
 
