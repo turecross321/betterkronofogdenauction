@@ -375,5 +375,17 @@
   "allPlaystations": "Alla PlayStation",
   "allTvs": "Alla tv-apparater",
   "allInCategory": "Allt i {category}",
-  "spamHint": "Hittar du inte mejlet? Titta i skräpposten och markera det som ”inte skräppost”."
+  "spamHint": "Hittar du inte mejlet? Titta i skräpposten och markera det som ”inte skräppost”.",
+  "swipe": "Svep",
+  "swipeHelp": "Svep höger för att spara, vänster för nästa.",
+  "swipeLeft": "{count} kvar",
+  "swipeSave": "Spara",
+  "swipePass": "Nej tack",
+  "swipeUndo": "Ångra",
+  "swipeMore": "Visa hela annonsen",
+  "swipeDone": "Du har gått igenom alla pågående auktioner.",
+  "swipeRestart": "Visa de bortvalda igen",
+  "swipeSignIn": "Sparade objekt finns bara i den här webbläsaren. Logga in för att få dem som favoriter.",
+  "swipeLiked": "Sparade ({count})",
+  "swipeKeys": "Piltangenterna funkar också."
 }

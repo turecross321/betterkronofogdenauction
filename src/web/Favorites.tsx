@@ -8,7 +8,7 @@ import { accountRequest, collectPages, fetchJson, navigate, updatedUrl } from '.
 
 const favoriteKey = (account?: string) => ['favorite-ids', account]
 
-function useFavoriteIds(account?: string) {
+export function useFavoriteIds(account?: string) {
   return useQuery({
     queryKey: favoriteKey(account), enabled: !!account, staleTime: 60_000,
     queryFn: ({ signal }) => fetchJson<Record<number, number | null>>('/api/account/favorite-ids', signal),

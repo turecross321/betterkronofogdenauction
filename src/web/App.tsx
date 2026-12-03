@@ -14,6 +14,7 @@ interface Session { turnstileSiteKey: string | null; account: { email: string; l
 const colours = '(prefers-color-scheme: dark)'
 const sessionKey = ['session']
 const MapPage = lazy(() => import('./MapPage'))
+const SwipePage = lazy(() => import('./SwipePage'))
 const fragmentToken = (key: string) => new URLSearchParams(location.hash.slice(1)).get(key)
 
 export function App() {
@@ -116,7 +117,7 @@ export function App() {
       setHomePoint(null)
       try {
         for (const key of Object.keys(localStorage)) {
-          if (key === 'auction-home-point' || key === 'auction-feed-last-visit' || key.startsWith('auction-vehicle-name:')) {
+          if (key === 'auction-home-point' || key === 'auction-swipe' || key === 'auction-feed-last-visit' || key.startsWith('auction-vehicle-name:')) {
             localStorage.removeItem(key)
           }
         }
@@ -131,11 +132,14 @@ export function App() {
       : <Unsubscribe key={unsubscribe} token={unsubscribe} local={local} />}</main>
     {footer}
   </>
-  if (!signInPage && !accountPage && (view === 'favorites' || view === 'map')) return <>
+  if (!signInPage && !accountPage && (view === 'favorites' || view === 'map' || view === 'swipe')) return <>
     <main className="container">
       {pageHeader}
       <BrowseNav local={local} />
-      {view === 'map' ? <Suspense fallback={<p role="status">{t('loading')}</p>}><MapPage local={local} account={account?.email} /></Suspense>
+      {view === 'swipe' ? <Suspense fallback={<p role="status">{t('loading')}</p>}>
+        {/* Wait for the session, so a signed-in visitor's first swipe is saved to the account. */}
+        {session.isPending ? <p role="status">{t('loading')}</p> : <SwipePage key={account?.email ?? ''} locale={local} account={account?.email} />}
+      </Suspense> : view === 'map' ? <Suspense fallback={<p role="status">{t('loading')}</p>}><MapPage local={local} account={account?.email} /></Suspense>
         : account && <FavoritesPage local={local} account={account.email}
           renderCard={item => <LotCard item={item} locale={local} account={account.email} isNew={false} />} />}
     </main>

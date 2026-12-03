@@ -375,5 +375,17 @@
   "allPlaystations": "All PlayStations",
   "allTvs": "All TVs",
   "allInCategory": "Everything in {category}",
-  "spamHint": "Can’t find the email? Check your spam folder and mark it as “not spam”."
+  "spamHint": "Can’t find the email? Check your spam folder and mark it as “not spam”.",
+  "swipe": "Swipe",
+  "swipeHelp": "Swipe right to save, left for the next one.",
+  "swipeLeft": "{count} left",
+  "swipeSave": "Save",
+  "swipePass": "No thanks",
+  "swipeUndo": "Undo",
+  "swipeMore": "View the full listing",
+  "swipeDone": "You have been through every active auction.",
+  "swipeRestart": "Show the passed ones again",
+  "swipeSignIn": "Saved lots are kept only in this browser. Sign in to get them as favourites.",
+  "swipeLiked": "Saved ({count})",
+  "swipeKeys": "Arrow keys work too."
 }

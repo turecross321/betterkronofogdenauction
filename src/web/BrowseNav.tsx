@@ -4,11 +4,11 @@ import { navigate, updatedUrl, useParams } from './navigation'
 export function BrowseNav({ local }: { local: Locale }) {
   const params = useParams()
   const current = params.get('view') ?? (params.get('deals') === '1' ? 'deals' : 'auctions')
-  const pages = ['auctions', 'deals', 'favorites', 'map'] as const satisfies readonly Message[]
+  const pages = ['auctions', 'swipe', 'deals', 'favorites', 'map'] as const satisfies readonly Message[]
   return <nav className="browse-nav" aria-label={local.t('browseNavigation')}>
     {pages.map(page => {
       const updates = {
-        view: page === 'favorites' || page === 'map' ? page : null,
+        view: page === 'favorites' || page === 'map' || page === 'swipe' ? page : null,
         deals: page === 'deals' ? '1' : null,
         item: null,
       }

@@ -53,7 +53,7 @@ export function itemTitle(item: FeedItem, { t }: Locale) {
   return item.title ?? t('lot', { number: item.lotNumber ?? item.id })
 }
 
-function Timing({ item, locale }: { item: FeedItem; locale: Locale }) {
+export function Timing({ item, locale }: { item: FeedItem; locale: Locale }) {
   const { t, date } = locale
   if (item.status === 'ended') return item.endedAt === null
     ? <>{t('endDateUnknown')}</>
@@ -61,7 +61,7 @@ function Timing({ item, locale }: { item: FeedItem; locale: Locale }) {
   return item.endsAt === null ? <>{t('active')}</> : <Countdown at={item.endsAt} t={t} />
 }
 
-function Price({ item, locale }: { item: FeedItem; locale: Locale }) {
+export function Price({ item, locale }: { item: FeedItem; locale: Locale }) {
   const { t, money } = locale
   const hasBid = item.bid !== null && item.bid > 0
   if (item.status === 'ended') {
@@ -85,7 +85,7 @@ function OutcomeBadge({ outcome, locale, title }: { outcome: FeedItem['outcome']
   return <span className={`outcome-badge ${outcome}`} title={title}>{locale.t(message[outcome])}</span>
 }
 
-function Image({ src, fallback, eager, locale }: { src: string | null; fallback?: string | null; eager?: boolean; locale: Locale }) {
+export function Image({ src, fallback, eager, locale }: { src: string | null; fallback?: string | null; eager?: boolean; locale: Locale }) {
   const [failed, setFailed] = useState<string[]>([])
   const url = [src, fallback].find(candidate => candidate && !failed.includes(candidate))
   if (!url) return <div className="no-image"><span aria-hidden="true" />{locale.t('noImage')}</div>
@@ -93,7 +93,7 @@ function Image({ src, fallback, eager, locale }: { src: string | null; fallback?
     onError={() => setFailed(previous => [...previous, url])} />
 }
 
-function PhotoArrows({ count, index, onChange, locale }: {
+export function PhotoArrows({ count, index, onChange, locale }: {
   count: number; index: number; onChange: (index: number) => void; locale: Locale
 }) {
   const { t } = locale
