@@ -6,6 +6,7 @@ import { AUCTION_ORIGIN, expectedUrl, IMAGE_ORIGIN, isSwedishPlate, marketplaceL
 import { cleanVehicleName } from '../shared/vehicleName'
 import type { Language, Locale, Message } from './i18n'
 import { fetchJson, navigate, updatedUrl } from './navigation'
+import { productType } from '../shared/productTypes'
 import { CardValuation, ValuationBox } from './Valuation'
 import { FavoriteMax, FavoriteStar } from './Favorites'
 import { distanceLabel, useHomePoint } from './homePoint'
@@ -130,6 +131,29 @@ function FullscreenPhoto({ src, fallback, count, index, onChange, onClose, label
     <PhotoArrows count={count} index={index} onChange={onChange} locale={locale} />
     <button className="viewer-close" type="button" aria-label={locale.t('close')} title={locale.t('close')} onClick={onClose}>×</button>
   </dialog>
+}
+
+// Shortcuts from one lot to every active lot of its kind. Only language and theme carry over from the current view.
+function MoreLikeThis({ item, locale }: { item: FeedDetail; locale: Locale }) {
+  const { t } = locale
+  const type = productType(item.title)
+  const links: { text: string; params: Record<string, string> }[] = []
+  if (type) links.push({ text: t(type.label), params: { q: type.query } })
+  if (item.category) links.push({ text: t('allInCategory', { category: item.category.name }), params: { category: item.category.id } })
+  if (!links.length) return null
+  return <div className="more-like">{links.map(({ text, params }) => {
+    const target = new URLSearchParams(params)
+    const current = new URLSearchParams(window.location.search)
+    for (const key of ['lang', 'theme']) { const value = current.get(key); if (value) target.set(key, value) }
+    const href = '/?' + target
+    return <a key={text} href={href} onClick={event => {
+      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      history.pushState(null, '', href)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      window.scrollTo(0, 0)
+    }}>{text} <span aria-hidden="true">→</span></a>
+  })}</div>
 }
 
 export function LotCard({ item, locale, isNew, account }: {
@@ -288,6 +312,7 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
           {account && <FavoriteStar id={item.id} account={account} local={locale} />}
         </div>
         <h2 id="detail-title">{itemTitle(item, locale)}</h2>
+        <MoreLikeThis item={item} locale={locale} />
         {item.status === 'ended' && item.outcome === 'unknown' && <p className="outcome-note">{t('outcomeUnknownHelp')}</p>}
         {(item.pickupAddress ?? item.address) && <p className="address">{item.pickupAddress ?? item.address}</p>}
         {distance && <p className="distance">{distance}</p>}

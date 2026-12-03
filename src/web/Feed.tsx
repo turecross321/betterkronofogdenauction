@@ -13,7 +13,9 @@ import { fetchJson, navigate, readLocal, updatedUrl, useParams, writeLocal } fro
 const visitKey = 'auction-feed-last-visit'
 
 function SearchBox({ value, t }: { value: string; t: Locale['t'] }) {
-  const [draft, setDraft] = useState(value)
+  // Read the address itself: after Back or Forward this can mount before the new value has arrived,
+  // and a stale draft would then overwrite the page being returned to.
+  const [draft, setDraft] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
   useEffect(() => {
     if (draft.trim() === value) return
     const timer = setTimeout(() => navigate({ q: draft.trim() || null }, true), 270)

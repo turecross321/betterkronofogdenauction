@@ -366,5 +366,13 @@
   "statMileage": "Körsträcka",
   "previousPhoto": "Föregående bild",
   "nextPhoto": "Nästa bild",
-  "fullscreen": "Visa i helskärm"
+  "fullscreen": "Visa i helskärm",
+  "allEScooters": "Alla elsparkcyklar",
+  "allEBikes": "Alla elcyklar",
+  "allMopeds": "Alla mopeder",
+  "allIphones": "Alla iPhones",
+  "allIpads": "Alla iPads",
+  "allPlaystations": "Alla PlayStation",
+  "allTvs": "Alla tv-apparater",
+  "allInCategory": "Allt i {category}"
 }

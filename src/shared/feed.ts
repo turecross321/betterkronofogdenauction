@@ -43,6 +43,7 @@ export interface FeedDetail extends FeedItem {
   description: string | null
   itemNumber: string | null
   categoryIds: string[]
+  category: { id: string; name: string } | null
   location: { address: string; county: string | null } | null
   viewing: ItemEvent | null
   pickup: ItemEvent | null

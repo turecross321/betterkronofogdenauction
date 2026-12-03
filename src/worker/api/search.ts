@@ -268,6 +268,9 @@ api.get('/items/:id', async c => {
     ...card(row), description: row.description, itemNumber, fees, shippingNote,
     estimate: estimateFromRow(value, row.startPrice), pickupGeocode: value.pickupGeocode,
     categoryIds: [...new Set([categoryId, leafCategoryId].filter(id => id !== null))],
+    // The most specific category, unless it is only a catch-all.
+    category: leafCategoryId !== null && row.leafCategory !== null && !row.leafCategory.startsWith('Övrig')
+      ? { id: leafCategoryId, name: row.leafCategory } : null,
     location: row.address === null ? null : { address: row.address, county },
     shippingOffered: shippingOffered === null ? null : Boolean(shippingOffered),
     viewing: itemEvent(viewing, eventReference), pickup: itemEvent(pickup, eventReference),

@@ -526,3 +526,7 @@ button.detail-photo:disabled { cursor: default; }
 .photo-viewer .photo-arrows button { width: 46px; height: 46px; background: #333c; }
 .photo-viewer .photo-count { right: 50%; bottom: 18px; transform: translateX(50%); font-size: .95rem; }
 .viewer-close { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #333c; color: #fff; font-size: 1.7rem; line-height: 1; cursor: pointer; }
+
+.more-like { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.more-like a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 5px 12px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: .875rem; font-weight: 650; }
+.more-like a:hover { background: var(--accent-soft); }

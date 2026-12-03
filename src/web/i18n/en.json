@@ -366,5 +366,13 @@
   "statMileage": "Mileage",
   "previousPhoto": "Previous photo",
   "nextPhoto": "Next photo",
-  "fullscreen": "View full screen"
+  "fullscreen": "View full screen",
+  "allEScooters": "All e-scooters",
+  "allEBikes": "All e-bikes",
+  "allMopeds": "All mopeds",
+  "allIphones": "All iPhones",
+  "allIpads": "All iPads",
+  "allPlaystations": "All PlayStations",
+  "allTvs": "All TVs",
+  "allInCategory": "Everything in {category}"
 }
