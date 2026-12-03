@@ -363,5 +363,7 @@
   "oneLot": "1 lot",
   "lotCount": "{count} lots",
   "statRegistrationYear": "Reg. year",
-  "statMileage": "Mileage"
+  "statMileage": "Mileage",
+  "previousPhoto": "Previous photo",
+  "nextPhoto": "Next photo"
 }

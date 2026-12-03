@@ -363,5 +363,7 @@
   "oneLot": "1 objekt",
   "lotCount": "{count} objekt",
   "statRegistrationYear": "Reg.år",
-  "statMileage": "Körsträcka"
+  "statMileage": "Körsträcka",
+  "previousPhoto": "Föregående bild",
+  "nextPhoto": "Nästa bild"
 }

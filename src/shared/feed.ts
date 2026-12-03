@@ -31,6 +31,7 @@ export interface FeedItem {
   pickupPoint: Point | null
   warnings: WarningTag[]
   thumbnailUrl: string | null
+  images: string[]
   estimate?: EstimateSummary | null
   discount?: number
 }
@@ -39,7 +40,6 @@ export interface FeedDetail extends FeedItem {
   estimate?: Estimate | null
   url: string | null
   description: string | null
-  images: string[]
   itemNumber: string | null
   categoryIds: string[]
   location: { address: string; county: string | null } | null

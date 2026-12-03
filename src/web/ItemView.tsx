@@ -92,11 +92,25 @@ function Image({ src, fallback, eager, locale }: { src: string | null; fallback?
     onError={() => setFailed(previous => [...previous, url])} />
 }
 
+function PhotoArrows({ count, index, onChange, locale }: {
+  count: number; index: number; onChange: (index: number) => void; locale: Locale
+}) {
+  const { t } = locale
+  if (count < 2) return null
+  return <div className="photo-arrows">
+    {([['previousPhoto', -1, '‹'], ['nextPhoto', 1, '›']] as const).map(([label, step, symbol]) =>
+      <button key={label} type="button" className={label} aria-label={t(label)} title={t(label)}
+        onClick={() => onChange((index + step + count) % count)}><span aria-hidden="true">{symbol}</span></button>)}
+    <span className="photo-count">{index + 1}/{count}</span>
+  </div>
+}
+
 export function LotCard({ item, locale, isNew, account }: {
   item: FeedItem; locale: Locale; isNew: boolean; account?: string
 }) {
   const { t } = locale
   const distance = distanceLabel(useHomePoint(), item.pickupPoint, locale)
+  const [photo, setPhoto] = useState(0)
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
     event.preventDefault()
@@ -105,7 +119,7 @@ export function LotCard({ item, locale, isNew, account }: {
   return <article className="lot" data-outcome={item.status === 'ended' ? item.outcome : undefined}>
     <a className="lot-link" href={updatedUrl({ item: String(item.id) })} onClick={open}>
       <div className="lot-image">
-        <Image src={item.thumbnailUrl} locale={locale} />
+        <Image key={photo} src={photo ? item.images[photo] : item.thumbnailUrl} fallback={item.thumbnailUrl} locale={locale} />
         {item.status === 'ended'
           ? <OutcomeBadge outcome={item.outcome} locale={locale} title={item.outcome === 'unknown' ? t('outcomeUnknownHelp') : undefined} />
           : <div className="timing active"><Timing item={item} locale={locale} /></div>}
@@ -125,6 +139,7 @@ export function LotCard({ item, locale, isNew, account }: {
         <CardValuation item={item} locale={locale} />
       </div>
     </a>
+    <PhotoArrows count={item.images.length} index={photo} onChange={setPhoto} locale={locale} />
     {account && <FavoriteStar id={item.id} account={account} local={locale} />}
     <CardVehicleActions item={item} />
     {item.warnings.length > 0 && <div className="card-warning" title={item.warnings.map(tag => t(tag)).join(', ')}>
@@ -219,8 +234,14 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
   return <>
     <div className="detail-top">
       <div className="detail-gallery" data-outcome={item.status === 'ended' ? item.outcome : undefined}>
-        <div className="detail-photo" role={images.length ? 'img' : undefined} aria-label={images.length ? photo(selected) : undefined}>
-          <Image src={images[selected] ?? item.thumbnailUrl} fallback={item.thumbnailUrl} eager locale={locale} />
+        <div className="photo-frame" onKeyDown={event => {
+          const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+          if (step && images.length > 1) setSelected((selected + step + images.length) % images.length)
+        }}>
+          <div className="detail-photo" role={images.length ? 'img' : undefined} aria-label={images.length ? photo(selected) : undefined}>
+            <Image src={images[selected] ?? item.thumbnailUrl} fallback={item.thumbnailUrl} eager locale={locale} />
+          </div>
+          <PhotoArrows count={images.length} index={selected} onChange={setSelected} locale={locale} />
         </div>
         {images.length > 1 && <div className="photo-strip">
           {images.map((src, index) => <button key={src} type="button" aria-label={photo(index)} aria-pressed={index === selected}

@@ -47,6 +47,7 @@ function readCursor(encoded: string, sort: FeedSort | 'deals' | 'deals-low'): [n
 }
 
 type CardRow = Omit<FeedItem, 'warnings' | 'vehicle' | 'pickupPoint'> & {
+  images: string
   warningTags: string; hasBlob: number; description: string | null; rootCategory: string | null; leafCategory: string | null
   lat: number | null; lng: number | null
 } & Pick<EstimateRow, 'estimateValue' | 'confidence'> & { estimateBasis?: string | null }
@@ -57,18 +58,20 @@ const cardColumns = `i.id, i.lot_number AS lotNumber, i.title, i.first_seen AS f
   i.bid, i.start_price AS startPrice, i.regnr, l.address, i.warning_tags AS warningTags, i.thumbnail_url AS thumbnailUrl,
   p.address AS pickupAddress, p.lat, p.lng,
   i.description, root.name AS rootCategory, leaf.name AS leafCategory,
-  EXISTS (SELECT 1 FROM thumbnails WHERE item_id = i.id) AS hasBlob`
+  EXISTS (SELECT 1 FROM thumbnails WHERE item_id = i.id) AS hasBlob,
+  (SELECT json_group_array(url ORDER BY position) FROM item_images WHERE item_id = i.id) AS images`
 const categoryJoins = 'LEFT JOIN categories root ON root.id = i.category_id LEFT JOIN categories leaf ON leaf.id = i.leaf_category_id'
 const placeJoins = 'LEFT JOIN locations l ON l.id = i.location_id LEFT JOIN pickup_places p ON p.id = i.pickup_place_id'
 
 function card({ warningTags: encodedWarnings, hasBlob, thumbnailUrl, description, rootCategory, leafCategory,
-  estimateValue, confidence, estimateBasis, lat, lng, ...row }: CardRow): FeedItem {
+  estimateValue, confidence, estimateBasis, lat, lng, images, ...row }: CardRow): FeedItem {
   const warnings = (JSON.parse(encodedWarnings) as WarningTag[]).filter(tag => warningTags.includes(tag))
   return {
     ...row, warnings, estimate: estimateValue == null ? null : { value: estimateValue, confidence, basis: parseBasis(estimateBasis) },
     pickupPoint: lat === null || lng === null ? null : { lat, lng },
     vehicle: extractVehicleDetails(row.title, description, [rootCategory, leafCategory], row.regnr),
     thumbnailUrl: hasBlob || expectedUrl(thumbnailUrl, IMAGE_ORIGIN) ? `/api/items/${row.id}/thumbnail` : null,
+    images: (JSON.parse(images) as string[]).flatMap(image => expectedUrl(image, IMAGE_ORIGIN) ?? []),
   }
 }
 
@@ -195,7 +198,7 @@ api.get('/facets', async c => {
 })
 
 type DetailRow = CardRow & EstimateRow & {
-  auctionId: string; itemNumber: string | null; images: string
+  auctionId: string; itemNumber: string | null
   categoryId: string | null; leafCategoryId: string | null; county: string | null
   viewing: string | null; pickup: string | null; fees: string | null
   shippingNote: string | null; shippingOffered: number | null; pickupGeocode: FeedDetail['pickupGeocode']
@@ -249,13 +252,12 @@ api.get('/items/:id', async c => {
       l.county, i.viewing, i.pickup, i.fees,
       i.shipping_note AS shippingNote, i.shipping_offered AS shippingOffered,
       ${estimate.value} AS estimateValue, ${estimate.confidence} AS confidence, ${estimate.sources} AS sources,
-      p.geocode_status AS pickupGeocode,
-      (SELECT json_group_array(url ORDER BY position) FROM item_images WHERE item_id = i.id) AS images
+      p.geocode_status AS pickupGeocode
     FROM items i ${placeJoins} ${resultsJoin} ${categoryJoins} ${valuationJoins()}
     WHERE i.id = ? AND ${visible}
   `).bind(integer(c.req.param('id'))).first<DetailRow>()
   if (!value) return c.notFound()
-  const { auctionId, itemNumber, images, categoryId, leafCategoryId, county, viewing, pickup, fees,
+  const { auctionId, itemNumber, categoryId, leafCategoryId, county, viewing, pickup, fees,
     shippingNote, shippingOffered, sources, ...row } = value
   const eventReference = row.endsAt ?? row.endedAt ?? row.firstSeen
   const comparisons = await localSales(c.env.DB, {
@@ -271,7 +273,6 @@ api.get('/items/:id', async c => {
     viewing: itemEvent(viewing, eventReference), pickup: itemEvent(pickup, eventReference),
     similarSales: comparisons.slice(0, 5).map(sale => ({ id: sale.id, title: sale.title, price: sale.final_price, date: sale.sold_at })),
     url: row.lotNumber === null ? null : ORIGIN + objectPath(auctionId, row.lotNumber),
-    images: (JSON.parse(images) as string[]).flatMap(image => expectedUrl(image, IMAGE_ORIGIN) ?? []),
   }
   return c.json(detail, 200, personal)
 })

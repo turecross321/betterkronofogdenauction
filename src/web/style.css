@@ -497,3 +497,15 @@ html:has(dialog[open]) { overflow: hidden; }
 .vehicle-links .car-info { min-height: 40px; padding: 6px 10px; background: transparent; border-color: var(--line); color: var(--accent); font-size: .82rem; font-weight: 650; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vehicle-links .car-info:hover { background: var(--accent-soft); }
 .vehicle-summary .registry-feedback:empty { display: none; }
+
+/* Photo arrows. On cards they sit over the picture as siblings of the card link, so a press never opens the lot. */
+.photo-frame { position: relative; }
+.photo-arrows { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding-inline: 4px; pointer-events: none; }
+.lot > .photo-arrows { bottom: auto; aspect-ratio: 1.52; }
+.photo-arrows button { pointer-events: auto; width: 36px; height: 36px; display: grid; place-items: center; padding: 0 0 3px; border: 0; border-radius: 50%; background: #000a; color: #fff; font-size: 1.5rem; line-height: 1; cursor: pointer; }
+.photo-arrows button:hover { background: #000d; }
+.photo-count { position: absolute; right: 8px; bottom: 8px; padding: 1px 7px; border-radius: 6px; background: #000a; color: #fff; font-size: .72rem; }
+/* A card picture is too small for a counter beside its badges, so only screen readers get the position. */
+.lot > .photo-arrows .photo-count { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.lot > .photo-arrows button { width: 32px; height: 32px; }
+@media (hover: hover) { .lot > .photo-arrows button { opacity: .75; } .lot:hover > .photo-arrows button, .lot > .photo-arrows button:focus-visible { opacity: 1; } }
