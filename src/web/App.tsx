@@ -69,7 +69,7 @@ export function App() {
     <div className="brand"><div className="brand-icon" aria-hidden="true"><i /><i /><i /></div>{t('brand')}</div>
     <div className="preferences">
       {!signInPage && !accountPage && <button className="text-button account-nav" type="button"
-        onClick={() => navigate(account ? { account: 'list' } : { login: '1' })}>{t(account ? 'savedSearches' : 'signIn')}</button>}
+        onClick={() => navigate(account ? { account: 'list' } : { login: '1' })}>{t(account ? 'account' : 'signIn')}</button>}
       <div className="language" role="group" aria-label={t('language')}>
         {(['sv', 'en'] as const).map(value => <button key={value} type="button" aria-label={t(value)} title={t(value)}
           aria-pressed={language === value} onClick={() => void setLanguage(value)}>{value.toUpperCase()}</button>)}
@@ -79,7 +79,7 @@ export function App() {
     </div>
   </header>
   const pageHeader = <>{header}{preferenceError && <p className="account-error" role="alert">{t('account_error')}</p>}</>
-  if (session.data && !signInPage && !accountPage) return <Feed language={language} local={local} header={pageHeader} />
+  if (session.data && !signInPage && !accountPage) return <Feed language={language} local={local} header={pageHeader} account={account?.email} />
   return <main className="container">
     {pageHeader}
     {session.isPending ? <p className="notice" role="status">{t('loading')}</p>

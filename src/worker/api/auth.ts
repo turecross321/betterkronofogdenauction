@@ -151,13 +151,14 @@ authApi.post('/logout', async c => {
   return c.json({ ok: true })
 })
 
-export async function takeMailBudget(db: D1Database, user: number, now: number) {
+export async function takeMailBudget(db: D1Database, user: number, now: number, urgent = false) {
   const used = await db.prepare(`
     INSERT INTO mail_budgets VALUES (?1, ?2, 1)
     ON CONFLICT(user_id) DO UPDATE SET day = ?2, count = CASE WHEN day = ?2 THEN count + 1 ELSE 1 END
-    WHERE day < ?2 OR (day = ?2 AND count < 8)
+    WHERE day < ?2 OR (day = ?2 AND count <
+      CASE WHEN ?3 = 0 AND EXISTS (SELECT 1 FROM alert_prefs WHERE user_id = ?1 AND enabled = 1) THEN 6 ELSE 8 END)
     RETURNING count
-  `).bind(user, Math.floor(now / day)).first()
+  `).bind(user, Math.floor(now / day), Number(urgent)).first()
   return used !== null
 }
 

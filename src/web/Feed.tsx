@@ -5,7 +5,7 @@ import { defaultSort, sorts, statuses, warningTags, type FeedFacets, type FeedIt
   type FeedStatus, type SearchSummary, type SyncStatus } from '../shared/feed'
 import type { Language, Locale } from './i18n'
 import { LotCard, LotDialog } from './ItemView'
-import { fetchJson, navigate, readLocal, useParams, writeLocal } from './navigation'
+import { fetchJson, navigate, readLocal, updatedUrl, useParams, writeLocal } from './navigation'
 
 const visitKey = 'auction-feed-last-visit'
 
@@ -154,7 +154,7 @@ function VirtualGrid({ items, locale, lastVisit, above, loadMore, canLoadMore }:
   }, [above])
   const { columns, top } = layout
   const rows = Math.ceil(items.length / columns)
-  const grid = useWindowVirtualizer({ count: rows, estimateSize: () => 326, gap: 16, overscan: 3, scrollMargin: top })
+  const grid = useWindowVirtualizer({ count: rows, estimateSize: () => 360, gap: 16, overscan: 3, scrollMargin: top })
   const virtualRows = grid.getVirtualItems()
   const tail = virtualRows.at(-1)?.index ?? -1
   useEffect(() => {
@@ -169,7 +169,7 @@ function VirtualGrid({ items, locale, lastVisit, above, loadMore, canLoadMore }:
   </div>
 }
 
-export function Feed({ language, local, header }: { language: Language; local: Locale; header: React.ReactNode }) {
+export function Feed({ language, local, header, account }: { language: Language; local: Locale; header: React.ReactNode; account?: string }) {
   const params = useParams()
   const { t } = local
 
@@ -181,23 +181,26 @@ export function Feed({ language, local, header }: { language: Language; local: L
   const filtered = Boolean(search.trim() || numberOfFilters)
   const showFilters = params.get('filters') === '1'
   const detail = params.get('item')
+  const deals = params.get('deals') === '1'
+  const includeLow = params.get('low') === '1'
   const lastVisit = useVisit()
   const above = useRef<HTMLDivElement>(null)
 
   const request = new URLSearchParams({ status, sort })
   if (search) request.set('q', search)
   for (const key of filterKeys) for (const value of params.getAll(key)) if (value) request.append(key, value)
-  const signature = request.toString()
-  const query = useInfiniteQuery<FeedPage, Error, InfiniteData<FeedPage, string | null>, string[], string | null>({
-    queryKey: ['lots', signature], initialPageParam: null as string | null, staleTime: 30_000,
+  const endpoint = deals ? 'deals' : 'items'
+  const signature = deals ? `low=${Number(includeLow)}` : request.toString()
+  const query = useInfiniteQuery<FeedPage, Error, InfiniteData<FeedPage, string | null>, readonly unknown[], string | null>({
+    queryKey: ['lots', endpoint, signature, account], initialPageParam: null as string | null, staleTime: 30_000,
     refetchOnWindowFocus: false,
     refetchInterval: query => query.state.data?.pages.length === 1 &&
-      (status !== 'ended' || query.state.data.pages[0].items.some(item => item.outcome === 'unknown')) ? 60_000 : false,
+      (deals || status !== 'ended' || query.state.data.pages[0].items.some(item => item.outcome === 'unknown')) ? 60_000 : false,
     queryFn: ({ pageParam, signal }) => {
       const page = new URLSearchParams(signature)
       if (pageParam) page.set('cursor', pageParam)
-      else if (filtered) page.set('summary', '1')
-      return fetchJson<FeedPage>(`/api/items?${page}`, signal)
+      else if (!deals && filtered) page.set('summary', '1')
+      return fetchJson<FeedPage>(`/api/${endpoint}?${page}`, signal)
     },
     getNextPageParam: page => page.nextCursor,
   })
@@ -223,10 +226,23 @@ export function Feed({ language, local, header }: { language: Language; local: L
     <main className="container">
       <div ref={above}>
         {header}
+        <nav className="browse-nav" aria-label={t('browseNavigation')}>
+          {[false, true].map(show => <a key={Number(show)} aria-current={show === deals ? 'page' : undefined}
+            href={updatedUrl({ deals: show ? '1' : null, item: null })}
+            onClick={event => {
+              if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+              event.preventDefault()
+              navigate({ deals: show ? '1' : null, item: null })
+            }}>{t(show ? 'deals' : 'auctions')}</a>)}
+        </nav>
         <section className="hero">
-          <h1>{t('heading')}</h1>
-          <p>{t('intro')}</p>
+          <h1>{t(deals ? 'deals' : 'heading')}</h1>
+          <p>{t(deals ? 'dealsIntro' : 'intro')}</p>
         </section>
+        {deals ? <label className="check deals-toggle">
+          <input type="checkbox" checked={includeLow} onChange={event => navigate({ low: event.currentTarget.checked ? '1' : null })} />
+          {t('includeLow')}
+        </label> : <>
         <div className="controls">
           <div className="status-switch" role="group" aria-label={t('auctionStatus')}>
             {statuses.map(value => <button key={value} type="button" aria-pressed={status === value}
@@ -254,6 +270,7 @@ export function Feed({ language, local, header }: { language: Language; local: L
             </label>
           </div>
         </div>
+        </>}
       </div>
       <VirtualGrid key={signature} items={items} locale={local} lastVisit={lastVisit}
         above={above} canLoadMore={canLoadMore} loadMore={() => { void query.fetchNextPage() }} />
@@ -262,11 +279,11 @@ export function Feed({ language, local, header }: { language: Language; local: L
         {t('feedError')} <button className="text-button" type="button" onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}>{t('retry')}</button>
       </div>}
       {!items.length && query.data && !busy && !canLoadMore && !query.isFetchNextPageError && <div className="notice empty">
-        <strong>{t('noLots')}</strong>
-        <p>{t('noLotsHelp')}</p>
+        <strong>{t(deals ? 'noDeals' : 'noLots')}</strong>
+        {!deals && <p>{t('noLotsHelp')}</p>}
       </div>}
       <footer className="footer"><p>{t('unofficial')}</p></footer>
     </main>
-    {detail && <LotDialog key={detail} id={detail} locale={local} language={language} />}
+    {detail && <LotDialog key={detail} id={detail} locale={local} language={language} account={account} />}
   </div>
 }

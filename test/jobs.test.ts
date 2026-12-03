@@ -202,6 +202,9 @@ it('queues and crawls one job per tick and preserves records on a partial object
   expect(requests[4]).toBe('/auk/w.object?inC=KFM&inA=20261109_1028&inO=1')
   expect(item(116982)).toMatchObject({ category_id: '010', leaf_category_id: '1395585', shipping_offered: 0 })
   expect(item(117156)).toMatchObject({ category_id: '02' })
+  for (const file of ['0006_accounts_alerts.sql', '0007_valuation.sql']) {
+    sqlite.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
+  }
   const response = await worker.fetch(new Request('https://worker.test/api/items?summary=1'), { DB: db, LOCAL_SYNC: '1' }, {} as ExecutionContext)
   expect(await response.json()).toMatchObject({ summary: { count: 365 }, nextCursor: expect.any(String) })
   const detail = await worker.fetch(new Request('https://worker.test/api/items/116982'), { DB: db, LOCAL_SYNC: '1' }, {} as ExecutionContext)

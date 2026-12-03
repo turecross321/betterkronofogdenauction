@@ -5,6 +5,7 @@ import { AUCTION_ORIGIN, expectedUrl, IMAGE_ORIGIN, isSwedishPlate, marketplaceL
 import { cleanVehicleName } from '../shared/vehicleName'
 import type { Language, Locale, Message } from './i18n'
 import { fetchJson, navigate, updatedUrl } from './navigation'
+import { CardEstimate, DetailValuation } from './Valuation'
 import { CarBlocketButton, CardVehicleActions, CarInfoButton, readVehicleName, RegistryButton, saveVehicleName,
   VehicleFacts, VehicleSpecs } from './VehicleView'
 
@@ -113,6 +114,7 @@ export function LotCard({ item, locale, isNew }: {
             <span aria-hidden="true">{t('newShort')}</span><span className="sr-only">{t('new')}</span>
           </span>}
         </div>
+        {(item.status === 'active' || item.estimate) && <CardEstimate estimate={item.estimate} discount={item.discount} locale={locale} />}
       </div>
     </a>
     <CardVehicleActions item={item} />
@@ -122,7 +124,7 @@ export function LotCard({ item, locale, isNew }: {
   </article>
 }
 
-function Detail({ item, locale, language }: { item: FeedDetail; locale: Locale; language: Language }) {
+function Detail({ item, locale, language, signedIn }: { item: FeedDetail; locale: Locale; language: Language; signedIn: boolean }) {
   const { t } = locale
   const [selected, setSelected] = useState(0)
   const [nameDraft, setNameDraft] = useState<string | null>(() => item.vehicle ? readVehicleName(item.id) : null)
@@ -143,7 +145,7 @@ function Detail({ item, locale, language }: { item: FeedDetail; locale: Locale; 
   const photo = (number: number) => t('photo', { number: number + 1, total: images.length })
   const sections: [Message, string | null][] = [
     ['description', item.description], ['viewing', item.viewing?.text ?? null], ['pickup', item.pickup?.text ?? null],
-    ['fees', item.fees], ['shipping', item.shippingNote ?? (item.shippingOffered ? t('shippingOnly') : null)],
+    ['fees', item.estimate ? null : item.fees], ['shipping', item.shippingNote ?? (item.shippingOffered ? t('shippingOnly') : null)],
   ]
   const searchSection = (item.vehicle || links.length > 0) && <section><h3>{t('relatedSearch')}</h3>
     {item.vehicle && <div className="vehicle-name-editor">
@@ -191,6 +193,7 @@ function Detail({ item, locale, language }: { item: FeedDetail; locale: Locale; 
       </div>
     </div>
     <div className="detail-sections">
+      <DetailValuation item={item} locale={locale} signedIn={signedIn} />
       {item.vehicle && <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />}
       {item.vehicle && searchSection}
       {sections.map(([key, value]) => value && <section key={key}><h3>{t(key)}</h3><p>{value}</p></section>)}
@@ -199,11 +202,11 @@ function Detail({ item, locale, language }: { item: FeedDetail; locale: Locale; 
   </>
 }
 
-export function LotDialog({ id, locale, language }: { id: string; locale: Locale; language: Language }) {
+export function LotDialog({ id, locale, language, account }: { id: string; locale: Locale; language: Language; account?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const { t } = locale
   const query = useQuery({
-    queryKey: ['item', id],
+    queryKey: ['item', id, account],
     queryFn: ({ signal }) => fetchJson<FeedDetail>(`/api/items/${encodeURIComponent(id)}`, signal),
     refetchInterval: query => query.state.data?.outcome === 'unknown' ? 60_000 : false,
   })
@@ -220,7 +223,7 @@ export function LotDialog({ id, locale, language }: { id: string; locale: Locale
     onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === event.currentTarget) close() }}>
     <div className="detail-inner">
       <button className="dialog-close icon-button" type="button" aria-label={t('close')} title={t('close')} onClick={close}>×</button>
-      {query.data ? <Detail item={query.data} locale={locale} language={language} />
+      {query.data ? <Detail key={account + ':' + id} item={query.data} locale={locale} language={language} signedIn={Boolean(account)} />
         : query.isPending ? <p className="notice" role="status">{t('loadingDetail')}</p>
         : <div className="notice" role="alert">{t('detailError')} <button type="button" onClick={() => void query.refetch()}>{t('retry')}</button></div>}
     </div>

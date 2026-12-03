@@ -9,6 +9,8 @@ export interface Env {
   PUBLIC_URL?: string
   GMAIL_USER?: string
   GMAIL_APP_PASSWORD?: string
+  TRADERA_APP_ID?: string
+  TRADERA_APP_KEY?: string
 }
 
 export interface Account {

@@ -3,10 +3,13 @@ import { bodyLimit } from 'hono/body-limit'
 import { authApi, session, validOrigin, type App } from './api/auth'
 import { searchApi } from './api/search'
 import { searchesApi } from './api/searches'
+import { valuationApi } from './api/valuation'
 import { isLocal, isLoopback, type Env } from './environment'
 import { runAlerts } from './jobs/alerts'
 import { crawl } from './jobs/crawl'
+import { runDealAlerts } from './jobs/dealAlerts'
 import { syncLive } from './jobs/syncLive'
+import { runValuations } from './jobs/valuate'
 import { scrape, type Scrape } from './scraper/fetcher'
 
 const app = new Hono<App>()
@@ -20,9 +23,11 @@ app.use('/api/*', async (c, next) => {
   const { pathname } = new URL(c.req.url)
   const authRoute = pathname.startsWith('/api/auth/')
   const accountRoute = pathname.startsWith('/api/account/')
-  if (!authRoute && (accountRoute || !isLocal(c.env))) {
+  const requiresAccount = !authRoute && (accountRoute || !isLocal(c.env))
+  const personalized = pathname === '/api/items' || pathname === '/api/deals' || /^\/api\/items\/\d+$/.test(pathname)
+  if (requiresAccount || personalized) {
     const account = await session(c)
-    if (!account) return c.json({ error: 'sign_in_required' }, 401, { 'Cache-Control': 'no-store' })
+    if (!account && requiresAccount) return c.json({ error: 'sign_in_required' }, 401, { 'Cache-Control': 'no-store' })
     c.set('account', account)
   }
   await next()
@@ -33,6 +38,7 @@ app.use('/api/account/*', bodyLimit({ maxSize: 4096 }))
 
 app.route('/api/auth', authApi)
 app.route('/api/account', searchesApi)
+app.route('/api/account', valuationApi)
 app.route('/api', searchApi)
 
 app.get('/api/status', async c => {
@@ -55,17 +61,25 @@ const pacedScrape: Scrape = async path => {
 
 let localTick: Promise<void> | undefined
 async function tick(env: Env, request: Scrape) {
+  const external = !isLocal(env) || env.LOCAL_NO_SCRAPE !== '1'
+  if (external) {
+    try { await syncLive(env.DB, request) }
+    catch (error) { console.error('Live sync failed', error instanceof Error ? error.message : '') }
+  }
+  try {
+    await runDealAlerts(env)
+  } catch (error) {
+    console.error('Under-value alert job failed', error instanceof Error ? error.message : '')
+  }
   try {
     await runAlerts(env)
   } catch (error) {
     console.error('Alert job failed', error instanceof Error ? error.message : '')
   }
-  if (isLocal(env) && env.LOCAL_NO_SCRAPE === '1') return
-  // Crawl still gets its tick if a live request or D1 write fails.
   try {
-    await syncLive(env.DB, request)
+    if (external) await crawl(env.DB, request)
   } finally {
-    await crawl(env.DB, request)
+    await runValuations(env, external)
   }
 }
 

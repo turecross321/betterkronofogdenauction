@@ -81,6 +81,10 @@ select {
 .icon-button { display: grid; place-items: center; width: 38px; height: 38px; font-size: 1.4rem; line-height: 1; border-radius: 10px; }
 .theme { background: var(--panel); border: 1px solid var(--line); }
 .icon-button:hover, .language button:hover { background-color: var(--accent-soft); }
+.browse-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.browse-nav a { color: var(--muted); padding: 8px 12px; border-radius: 8px; font-size: .94rem; font-weight: 650; }
+.browse-nav a:hover, .browse-nav a[aria-current='page'] { background: var(--accent-soft); color: var(--ink); }
+.deals-toggle { margin-block: 14px; }
 
 .hero { border: 1px solid var(--line); border-radius: 17px; padding: clamp(24px, 4vw, 48px); background: var(--hero); }
 .hero h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.75rem); line-height: 1.04; letter-spacing: -.062em; font-weight: 745; }
@@ -234,6 +238,18 @@ html:has(dialog[open]) { overflow: hidden; }
 .vehicle-name-editor .field { flex: 1 1 220px; max-width: 430px; }
 .marketplaces a { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); text-decoration: none; }
 .marketplaces a:hover { background: var(--accent-soft); }
+.card-estimate { display: grid; gap: 2px; margin: 8px 0 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+.card-estimate span { font-weight: 650; color: var(--ink); }
+.card-estimate small { font-size: .78rem; }
+.deal-settings { border-block: 1px solid var(--line); padding-block: 15px; }
+.valuation-total strong, .max-bid-result { color: var(--accent); font-weight: 750; }
+.valuation-total span { color: var(--muted); margin-inline-start: .35rem; }
+.valuation-sources { display: grid; gap: 7px; padding: 0; margin: 10px 0; list-style: none; }
+.valuation-sources li { display: grid; gap: 2px; padding: 8px 10px; background: var(--image); border-radius: 8px; }
+.valuation-sources span { font-size: .9rem; color: var(--muted); }
+.valuation-form { margin-top: 15px; }
+.valuation-form .field { max-width: 430px; }
+.max-bid-result { margin-top: 10px; }
 
 @media (max-width: 740px) {
   .container { width: calc(100% - 28px); }

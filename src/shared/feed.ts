@@ -1,10 +1,11 @@
 import type { WarningTag } from './description'
 import type { ItemEvent, ItemOutcome } from './types'
 import type { VehicleDetails } from './vehicleDetails'
+import type { Estimate, EstimateSummary } from './valuation'
 
 export const statuses = ['active', 'ended', 'all'] as const
 export const sorts = ['ending', 'newest', 'price-asc', 'price-desc', 'bid', 'recently-ended'] as const
-export const warningTags = ['defects', 'untested', 'missing_keys', 'no_shipping'] as const satisfies readonly WarningTag[]
+export const warningTags = ['defects', 'untested', 'missing_keys', 'no_shipping', 'missing_parts'] as const satisfies readonly WarningTag[]
 export type FeedStatus = typeof statuses[number]
 export type FeedSort = typeof sorts[number]
 
@@ -27,9 +28,13 @@ export interface FeedItem {
   address: string | null
   warnings: WarningTag[]
   thumbnailUrl: string | null
+  estimate?: EstimateSummary | null
+  discount?: number
 }
 
 export interface FeedDetail extends FeedItem {
+  estimate?: Estimate | null
+  manualValue?: number | null
   url: string | null
   description: string | null
   images: string[]

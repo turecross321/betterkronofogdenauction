@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { warningTags, type FeedFacets } from '../shared/feed'
 import { searchFromParams, searchParams, type SavedSearch, type SearchForm } from '../shared/savedSearch'
+import type { DealPreferences } from '../shared/valuation'
 import { FacetSelect } from './Feed'
 import type { Language, Locale, Message } from './i18n'
 import { fetchJson, navigate, useParams } from './navigation'
@@ -21,7 +22,7 @@ function message(error: unknown): Message {
   const key = error instanceof Error ? error.message : ''
   switch (key) {
     case 'mail_unavailable': case 'mail_failed': case 'mail_limit': case 'search_limit':
-    case 'invalid_search': case 'invalid_link': return key
+    case 'invalid_search': case 'invalid_link': case 'invalid_deal_preferences': return key
     default: return 'account_error'
   }
 }
@@ -137,6 +138,59 @@ function Editor({ value, facets, onSave, onClose, local }: {
   </form>
 }
 
+function DealAlertEditor({ value, searches, categories, local, onSave }: {
+  value: DealPreferences; searches: SavedSearch[]; categories: FeedFacets['categories']; local: Locale
+  onSave: (value: DealPreferences) => void
+}) {
+  const { t } = local
+  const [draft, setDraft] = useState(value)
+  const [threshold, setThreshold] = useState(String(value.threshold))
+  const [windowMinutes, setWindow] = useState(String(value.windowMinutes))
+  const [notice, setNotice] = useState<Message>()
+  const [busy, setBusy] = useState(false)
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    setNotice(undefined)
+    setBusy(true)
+    try {
+      const saved = await accountRequest<DealPreferences>('account/deal-alerts', 'PUT', {
+        ...draft, threshold: Number(threshold), windowMinutes: Number(windowMinutes),
+      })
+      onSave(saved)
+      setNotice('saved')
+    } catch (error) { setNotice(message(error)) }
+    finally { setBusy(false) }
+  }
+  return <form className="account-form deal-settings" onSubmit={submit}>
+    <h2>{t('underValueAlerts')}</h2>
+    <label className="check"><input type="checkbox" checked={draft.enabled}
+      onChange={event => setDraft({ ...draft, enabled: event.currentTarget.checked })} />{t('enableDealAlerts')}</label>
+    <div className="editor-fields">
+      <label className="field">{t('dealThreshold')}
+        <input type="number" inputMode="numeric" min="1" max="100" required value={threshold}
+          onChange={event => setThreshold(event.currentTarget.value)} />
+      </label>
+      <label className="field">{t('dealWindow')}
+        <input type="number" inputMode="numeric" min="1" max={Number.MAX_SAFE_INTEGER} required value={windowMinutes}
+          onChange={event => setWindow(event.currentTarget.value)} />
+      </label>
+      <label className="field">{t('savedSearchScope')}
+        <select value={draft.searchId ?? ''} onChange={event => {
+          const searchId = Number(event.currentTarget.value) || null
+          setDraft({ ...draft, searchId, categoryId: searchId === null ? draft.categoryId : null })
+        }}>
+          <option value="">{t('anySavedSearch')}</option>
+          {searches.map(search => <option key={search.id} value={search.id}>{search.name}</option>)}
+        </select>
+      </label>
+      <FacetSelect label={t('category')} options={categories} value={draft.categoryId ?? ''} fallback={t('anyCategory')}
+        update={value => setDraft({ ...draft, categoryId: value || null, searchId: value ? null : draft.searchId })} />
+    </div>
+    <div className="account-actions"><button className="action" disabled={busy}>{t('save')}</button></div>
+    {notice && <p role={notice === 'saved' ? 'status' : 'alert'}>{t(notice)}</p>}
+  </form>
+}
+
 export function AccountPanel({ email, local, onSignOut }: { email: string; local: Locale; onSignOut: () => Promise<void> }) {
   const { t } = local
   const params = useParams()
@@ -151,8 +205,13 @@ export function AccountPanel({ email, local, onSignOut }: { email: string; local
   const chosen = searches.data?.find(search => String(search.id) === mode)
   const draft = mode === 'new' ? searchFromParams(params) : chosen
   const facets = useQuery({
-    queryKey: ['facets', 'all'], enabled: Boolean(draft), staleTime: 120_000,
+    queryKey: ['facets', 'all'], staleTime: 120_000,
     queryFn: ({ signal }) => fetchJson<FeedFacets>('/api/facets?status=all', signal),
+  })
+  const preferenceKey = ['deal-preferences', email]
+  const preferences = useQuery({
+    queryKey: preferenceKey,
+    queryFn: ({ signal }) => fetchJson<DealPreferences>('/api/account/deal-alerts', signal),
   })
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['saved-searches', email] })
   const change = async (action: () => Promise<unknown>, success?: Message) => {
@@ -170,7 +229,7 @@ export function AccountPanel({ email, local, onSignOut }: { email: string; local
   const saved = searches.data ?? []
   return <section className="account-panel">
     <div className="account-heading">
-      <div><h1>{t('savedSearches')}</h1><p>{email}</p></div>
+      <div><h1>{t('account')}</h1><p>{email}</p></div>
       <button type="button" className="text-button" onClick={() => navigate({ account: null, login: null })}>{t('backToFeed')}</button>
     </div>
     <div className="account-actions">
@@ -181,6 +240,14 @@ export function AccountPanel({ email, local, onSignOut }: { email: string; local
         onClick={() => void change(onSignOut)}>{t('signOut')}</button>
     </div>
     {notice && <p className={notice.error ? 'account-error' : ''} role={notice.error ? 'alert' : 'status'}>{t(notice.key)}</p>}
+    {preferences.data && <DealAlertEditor
+      key={saved.map(search => search.id).join(',')} value={preferences.data}
+      searches={saved} categories={facets.data?.categories ?? []} local={local}
+      onSave={value => queryClient.setQueryData(preferenceKey, value)} />}
+    {preferences.isPending && <p role="status">{t('loading')}</p>}
+    {preferences.isError && <p role="alert">{t('account_error')} <button className="text-button"
+      onClick={() => void preferences.refetch()}>{t('retry')}</button></p>}
+    <h2>{t('savedSearches')}</h2>
     {draft && <Editor key={mode} value={draft} facets={facets.data} local={local}
       onClose={() => navigate({ account: 'list' })} onSave={async value => {
         await accountRequest(`account/searches${chosen ? `/${chosen.id}` : ''}`, chosen ? 'PUT' : 'POST', value)
@@ -209,7 +276,7 @@ export function AccountPanel({ email, local, onSignOut }: { email: string; local
             if (!window.confirm(t('deleteSearchConfirm', { name: search.name }))) return
             void change(async () => {
               await accountRequest(`account/searches/${search.id}`, 'DELETE')
-              await refresh()
+            await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: preferenceKey })])
               if (search.id === chosen?.id) navigate({ account: 'list' })
             })
           }}>{t('deleteSearch')}</button>

@@ -3,6 +3,7 @@ const warnings = {
   untested: /\b(?:(?:ej|inte|icke)\s+(?:funktions?[ -]*)?(?:testa|prova)(?:de?|t)\b|(?:funktionstest|test)\s+(?:ej|inte)\s+(?:utfört|genomfört)\b)/iu,
   missing_keys: /\b(?:nyck(?:lar(?:na)?|eln?)\s+saknas|saknar\s+nyck(?:lar|el)|inga\s+nycklar)\b/iu,
   no_shipping: /\b(?:inte erbjuda frakt|ingen frakt|erbjuder inte frakt|frakt erbjuds (?:inte|ej)|kan (?:inte|ej) fraktas|skickas (?:inte|ej))\b/iu,
+  missing_parts: /\b(?:(?:laddaren?|handkontroll\w*|batteri\w*|fjärrkontroll\w*|nätkabeln?|strömkabeln?|delar)\s+saknas|(?:saknar|utan)\s+(?:laddare|handkontroll|batteri|fjärrkontroll|nätkabel|strömkabel)|inte komplett|missing parts)\b/iu,
 } as const
 
 export type WarningTag = keyof typeof warnings

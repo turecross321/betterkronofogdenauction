@@ -20,6 +20,14 @@ Invoke-WebRequest -Method Post -Uri http://127.0.0.1:8790/cdn-cgi/handler/schedu
 
 In the feed, **Save this search** copies the current filters. Saved searches can be edited, paused or deleted under **Saved searches**. Alerts consider new active items and use the latest bid or the starting price if nobody has bid. Items that gain descriptions later can still match. Resuming a paused search can pick up items that are still active. Test and alert emails share a per-account limit of eight send attempts per UTC day. Failed alerts retry with backoff, up to five failed attempts.
 
+## Estimates and Deals
+
+**Deals** ranks active lots by the gap between the latest bid or starting price and the estimate. Low-confidence estimates can be included with the page toggle. Open a lot to see its sources and use the max-bid helper. Signed-in users can enter a private valuation for any lot, including a value looked up separately for a vehicle.
+
+Under **Account**, opt into **Under-value alerts** to get one email per qualifying lot. The defaults are a bid below 60% of the estimate and an end time within 120 minutes. You can limit alerts to a category or a saved search. The shared daily mail budget reserves two attempts for under-value alerts while they are enabled.
+
+Automatic estimates use the auctioneer’s starting price, strict comparisons with confirmed local sales, and Auctionet for selected categories. Set both `TRADERA_APP_ID` and `TRADERA_APP_KEY` in your private Worker environment to enable optional Tradera suggestions. These are stored only as part of the current estimate for active lots. A manual scheduled tick with `--no-sync` processes local valuations and mail using the configured mailer. [Offline valuation survey](docs/valuation-survey.md)
+
 ## Gmail and cloud configuration
 
 1. Use a dedicated Gmail account. Enable 2-Step Verification in its Google Account security settings, then create an App Password for the auction browser.

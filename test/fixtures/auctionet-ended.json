@@ -1,0 +1,79 @@
+{
+  "items": [
+    {
+      "id": 2473103,
+      "title": "SPELKONSOLLER, 5 st, Playstation.",
+      "state": "sold",
+      "currency": "SEK",
+      "bids": [
+        {
+          "amount": 2000
+        },
+        {
+          "amount": 1900
+        },
+        {
+          "amount": 1800
+        },
+        {
+          "amount": 200
+        }
+      ]
+    },
+    {
+      "id": 2900191,
+      "title": "SPEL, 18 stycken, Playstation 2/3/4, PC-spel.",
+      "state": "unsold",
+      "currency": "SEK",
+      "bids": []
+    },
+    {
+      "id": 4455762,
+      "title": "A BOXED SONY PLAYSTATION 3.",
+      "state": "sold",
+      "currency": "GBP",
+      "bids": [
+        {
+          "amount": 50
+        },
+        {
+          "amount": 50
+        },
+        {
+          "amount": 30
+        }
+      ]
+    },
+    {
+      "id": 1564026,
+      "title": "TV-SPEL, Sony Playstation 4, konsol + 5 spel, 2000-tal.",
+      "state": "sold",
+      "currency": "SEK",
+      "bids": [
+        {
+          "amount": 1200
+        },
+        {
+          "amount": 1100
+        },
+        {
+          "amount": 1000
+        },
+        {
+          "amount": 300
+        }
+      ]
+    },
+    {
+      "id": 4924033,
+      "title": "A COLLECTION OF PLAYSTATION GAMES AND CONTROLLERS (QTY).",
+      "state": "sold",
+      "currency": "GBP",
+      "bids": [
+        {
+          "amount": 25
+        }
+      ]
+    }
+  ]
+}

@@ -5,13 +5,12 @@ import { decodeSearch } from '../api/searches'
 import { configuredMailer, invited, publicOrigin, type Account, type Env } from '../environment'
 import type { Mailer } from '../mail/smtp'
 import { objectPath, ORIGIN } from '../scraper/fetcher'
+import { nextAttemptSql } from './mailRetry'
 
 const searchBatch = 3
 const eventBatch = 100
 const deliveryBatch = 40
 const maxRecipients = 2
-const retryLimit = 5
-const exhausted = Number.MAX_SAFE_INTEGER
 const notificationKey = (search: string, item: string) => `'search:' || ${search} || ':' || ${item}`
 const activeItem = "i.title IS NOT NULL AND i.lot_number IS NOT NULL AND (i.ends_at IS NULL OR i.ends_at > ?)"
 
@@ -174,9 +173,9 @@ async function deliver(db: D1Database, origin: string, mailer: Mailer, due: Due[
   } catch {
     console.error('Alert email could not be sent')
     await db.prepare(`
-      UPDATE alert_outbox SET due_at = CASE WHEN attempts + 1 >= ? THEN ? ELSE ? + 60000 * (1 << attempts) END,
+      UPDATE alert_outbox SET due_at = ${nextAttemptSql},
         attempts = attempts + 1 WHERE ${listed}
-    `).bind(retryLimit, exhausted, now, keys).run()
+    `).bind(now, keys).run()
     return
   }
   // Keep the sent marker even if the search was edited while SMTP was in flight.
