@@ -615,3 +615,6 @@ button.detail-photo:disabled { cursor: default; }
   .results-bar .account-actions { justify-content: flex-end; }
   .results-bar .sort select { padding-right: 2px; text-align: right; }
 }
+/* Without a zero minimum, one long saved title widens the whole swipe page past the screen. */
+.swipe, .swipe-liked ul { grid-template-columns: minmax(0, 1fr); }
+.swipe > *, .swipe-liked li { min-width: 0; }
