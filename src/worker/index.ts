@@ -17,6 +17,7 @@ import { MINUTE } from './jobs/queue'
 import { syncLive } from './jobs/syncLive'
 import { runValuations } from './jobs/valuate'
 import { scrape, type Scrape } from './scraper/fetcher'
+import { sharePage } from './sharePage'
 
 const app = new Hono<App>()
 app.use('*', async (c, next) => {
@@ -120,7 +121,8 @@ async function tick(env: Env, request: Scrape, scheduledAt: number) {
 }
 
 export default {
-  fetch: app.fetch,
+  fetch: (request: Request, env: Env, context?: ExecutionContext) => new URL(request.url).pathname === '/' && ['GET', 'HEAD'].includes(request.method)
+    ? sharePage(request, env) : app.fetch(request, env, context),
   scheduled: (event, env) => scheduled(env, event.scheduledTime),
 } satisfies ExportedHandler<Env>
 

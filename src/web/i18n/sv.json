@@ -374,5 +374,6 @@
   "allIpads": "Alla iPads",
   "allPlaystations": "Alla PlayStation",
   "allTvs": "Alla tv-apparater",
-  "allInCategory": "Allt i {category}"
+  "allInCategory": "Allt i {category}",
+  "spamHint": "Hittar du inte mejlet? Titta i skräpposten och markera det som ”inte skräppost”."
 }

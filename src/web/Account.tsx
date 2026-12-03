@@ -105,6 +105,7 @@ export function Login({ token, onToken, onSignIn, language, local, siteKey, dark
     <h1 id="login-title">{t('checkYourMail')}</h1>
     <p className="form-message success" role="status">{t('linkRequested', { email })}</p>
     <p>{t('linkHelp')}</p>
+    <p><strong>{t('spamHint')}</strong></p>
     {link && <a className="action" href={link} onClick={event => {
       event.preventDefault()
       onToken(new URLSearchParams(new URL(link).hash.slice(1)).get('login'))

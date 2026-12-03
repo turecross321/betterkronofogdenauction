@@ -13,11 +13,12 @@
   ],
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/cdn-cgi/handler/scheduled"]
+    "run_worker_first": ["/", "/api/*", "/cdn-cgi/handler/scheduled"]
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "betterkronofogdenauction", "database_id": "823ad985-462e-4ce9-aeb7-9c34c2de982f", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "betterkronofogdenauction", "database_id": "823ad985-462e-4ce9-aeb7-9c34c2de982f", "preview_database_id": "DB", "migrations_dir": "migrations" }
   ],
   "triggers": { "crons": ["* * * * *"] }
 }

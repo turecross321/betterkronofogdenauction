@@ -374,5 +374,6 @@
   "allIpads": "All iPads",
   "allPlaystations": "All PlayStations",
   "allTvs": "All TVs",
-  "allInCategory": "Everything in {category}"
+  "allInCategory": "Everything in {category}",
+  "spamHint": "Can’t find the email? Check your spam folder and mark it as “not spam”."
 }

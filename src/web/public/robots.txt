@@ -1,2 +1,12 @@
+# Search engines stay out. Link preview fetchers may read a shared link.
+User-agent: Twitterbot
+User-agent: facebookexternalhit
+User-agent: Discordbot
+User-agent: Slackbot-LinkExpanding
+User-agent: TelegramBot
+User-agent: LinkedInBot
+User-agent: WhatsApp
+Allow: /
+
 User-agent: *
 Disallow: /

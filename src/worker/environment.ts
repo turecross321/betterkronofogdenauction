@@ -2,6 +2,7 @@ import { emailAddress, smtpMailer, type Mailer } from './mail/smtp'
 
 export interface Env {
   DB: D1Database
+  ASSETS?: Fetcher
   LOCAL_SYNC?: string
   LOCAL_NO_SCRAPE?: string
   LOCAL_PORT?: string
