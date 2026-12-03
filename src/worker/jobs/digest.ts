@@ -55,9 +55,9 @@ function highlights(env: Env, user: number, now: number) {
     `).bind(user, now),
     env.DB.prepare(`
       SELECT i.id, i.title, i.ends_at, ${currentPrice} AS price, ${estimate.value} AS value
-      FROM items i ${valuationJoins('?1', '?2')}
+      FROM items i ${valuationJoins('?2')}
       WHERE i.status = 'active' AND i.title IS NOT NULL AND (i.ends_at IS NULL OR i.ends_at > ?2)
-        AND (v.item_id IS NOT NULL OR m.item_id IS NOT NULL)
+        AND v.item_id IS NOT NULL
         AND ${estimate.confidence} IN ('medium', 'high') AND ${currentPrice} >= 0 AND ${currentPrice} < ${estimate.value}
         AND NOT EXISTS (SELECT 1 FROM sent_notifications WHERE user_id = ?1 AND notification_key = 'digest:deal:' || i.id)
       ORDER BY 1.0 * ${currentPrice} / (${estimate.value}), i.id LIMIT 5

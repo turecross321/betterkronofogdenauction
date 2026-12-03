@@ -42,16 +42,16 @@ function findDeal(env: Env, row: Recipient, now: number, item: number | null = n
   return env.DB.prepare(`
     SELECT i.id, i.title, i.auction_id AS auctionId, i.lot_number AS lotNumber, i.start_price AS startPrice,
       i.ends_at AS endsAt, COALESCE(i.bid, 0) > 0 AS hasBid, ${currentPrice} AS price,
-      ${money.value} AS estimateValue, ${money.confidence} AS confidence, ${money.sources} AS sources, m.value AS manualValue
+      ${money.value} AS estimateValue, ${money.confidence} AS confidence, ${money.sources} AS sources
     FROM alert_prefs p JOIN items i ON i.status = 'active' AND i.ends_at > ?2
       AND i.ends_at <= ?2 + p.ends_within_minutes * 60000
-    ${valuationJoins('?1', '?2')}
+    ${valuationJoins('?2')}
     LEFT JOIN deal_outbox o ON o.item_id = i.id AND o.user_id = p.user_id
     WHERE p.user_id = ?1 AND p.enabled = 1 AND p.saved_search_id IS ?3 AND p.category_id IS ?4
       AND (p.saved_search_id IS NULL OR EXISTS (SELECT 1 FROM saved_searches WHERE id = p.saved_search_id AND user_id = ?1 AND revision = ?5))
       AND (p.category_id IS NULL OR p.category_id IN (i.category_id, i.leaf_category_id))
       AND (?6 IS NULL OR i.id = ?6) AND i.title IS NOT NULL AND i.lot_number IS NOT NULL
-      AND (m.value IS NOT NULL OR (${money.confidence} IN ('medium', 'high') AND (${market})))
+      AND ${money.confidence} IN ('medium', 'high') AND (${market})
       AND ${currentPrice} >= 0 AND 100.0 * ${currentPrice} < p.max_bid_percent * ${money.value}
       AND (o.due_at IS NULL OR o.due_at <= ?2)
       AND NOT EXISTS (SELECT 1 FROM sent_notifications WHERE user_id = ?1 AND notification_key = 'deal:' || i.id)
@@ -63,7 +63,7 @@ function findDeal(env: Env, row: Recipient, now: number, item: number | null = n
 
 const sourceNames: Record<SourceName, [string, string]> = {
   utrop: ['Utrop', 'Starting price'], history: ['Tidigare försäljningar', 'Local sold lots'],
-  auctionet: ['Auctionet', 'Auctionet'], tradera: ['Tradera', 'Tradera'], manual: ['Egen värdering', 'Your valuation'],
+  auctionet: ['Auctionet', 'Auctionet'], tradera: ['Tradera', 'Tradera'],
 }
 
 function dealMail(origin: string, row: Recipient, deal: Deal, now: number) {

@@ -8,7 +8,6 @@ On 2026-12-03, I copied the local D1 SQLite database and its write-ahead log to 
 | History | 0 | No active lot had three strict matches from at least two auction rounds. |
 | Auctionet | 0 | Fourteen active lots passed the category and title gate. The supplied response fixture was used only to verify parsing. |
 | Tradera | 0 | Lookups tested with fake responses. |
-| Manual | 0 | The copied database had no manual values. |
 | Low confidence | 343 | All estimates came from utrop. |
 | Medium confidence | 0 | |
 | High confidence | 0 | |

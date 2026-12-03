@@ -37,7 +37,6 @@ export interface FeedItem {
 
 export interface FeedDetail extends FeedItem {
   estimate?: Estimate | null
-  manualValue?: number | null
   url: string | null
   description: string | null
   images: string[]
@@ -50,6 +49,8 @@ export interface FeedDetail extends FeedItem {
   shippingNote: string | null
   shippingOffered: boolean | null
   similarSales: SimilarSale[]
+  // Geocoding state of the pickup place, or null when the lot names no pickup place.
+  pickupGeocode: 'pending' | 'located' | 'missing' | 'failed' | null
 }
 
 export interface SearchSummary {

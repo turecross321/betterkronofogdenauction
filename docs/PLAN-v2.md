@@ -17,7 +17,7 @@ Stack, structure, data flow and base features are unchanged (see `docs/PLAN.md`)
 | Start price ("utrop") | Their site defines it as a market-adjusted estimate by the auctioneer | Free baseline value |
 | Tradera API | Free. `/v4/pricing/suggestion` gives median/low/high **sold** price for a title + category; 500/day, 10/min. Licence forbids building price databases from sold items | Main market value for general goods |
 | Auctionet | Public, undocumented JSON search incl. sold lots; its user terms say nothing about automation | Art, design, watches, jewellery |
-| car.info | Valuation is a paid professional feature; its commercial terms forbid scraping | Link button + manual entry only |
+| car.info | Valuation is a paid professional feature; its commercial terms forbid scraping | Link button only |
 | BilKoll valuation API | Paid, from 1 995 kr/month | Not used |
 
 **What this means for you**
@@ -44,7 +44,6 @@ One module per source, each returning `{value, low, high, sampleSize, matchNote}
 2. `history.ts`: similar items in our own ended data.
 3. `tradera.ts`: pricing suggestion (needs your free Tradera developer keys).
 4. `auctionet.ts`: sold lots with strict title matching; hammer price, excluding fees.
-5. `manual.ts`: value you enter (vehicles, or any override).
 
 `combine.ts` produces one estimate with a confidence (low/medium/high) and the card shows each source
 behind it. Lots and accessories are filtered from comparisons. Tradera results are kept only as the
@@ -54,7 +53,7 @@ their licence when you register (new price-data clauses apply from 2026-12-06).
 ## 3. Under-value alerts
 - Fires when bid < X% of estimate **and** ends within N hours (defaults 60%, 2 h; adjustable per user),
   optionally limited to a saved search or category.
-- Requires medium or high confidence, or your manual value; utrop alone never triggers.
+- Requires medium or high confidence; utrop alone never triggers.
 - One mail per item per user; the mail shows bid, estimate, sources and time left.
 - Deals page sorts by discount against estimate.
 
@@ -68,7 +67,7 @@ their licence when you register (new price-data clauses apply from 2026-12-06).
 - Watch an address or town and get mail when a new round appears.
 
 ## New files and schema
-- `migrations/0002_*.sql`: `thumbnails`, `items_fts`, `valuations`, `manual_values`, `alert_prefs`,
+- `migrations/0002_*.sql`: `thumbnails`, `items_fts`, `valuations`, `manual_values` (dropped in 0010), `alert_prefs`,
   `push_subscriptions`, `place_watches`; plus `items.final_price`, `regnr`, `warning_tags`.
 - `scripts/backfill.ts`, `src/worker/valuation/*`, `src/worker/api/search.ts`,
   `src/worker/jobs/valuate.ts` (queued, within rate limits), web pages `Search`, `Triage`, `Trips`.

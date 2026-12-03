@@ -1,5 +1,4 @@
 import type { FeedItem } from './feed'
-import type { Point } from './types'
 
 export interface MailPreferences {
   mailOptOut: boolean
@@ -10,13 +9,6 @@ export interface MailPreferences {
 export interface FavoriteItem extends FeedItem {
   maxPrice: number | null
   pickupDate: number | null
-}
-
-export interface MapLot {
-  id: number
-  title: string
-  address: string
-  point: Point | null
 }
 
 export interface SimilarSale {

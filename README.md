@@ -22,7 +22,7 @@ In the feed, **Save this search** copies the current filters. Each account can s
 
 ## Estimates and Deals
 
-**Deals** ranks active lots by the gap between the latest bid or starting price and the estimate. Low-confidence estimates can be included with the page toggle. Open a lot to see its sources and use the max-bid helper. Signed-in users can enter a private valuation for any lot, including a value looked up separately for a vehicle.
+**Deals** ranks active lots by the gap between the latest bid or starting price and the estimate. Low-confidence estimates can be included with the page toggle. Open a lot to see its sources and use the max-bid helper.
 
 Under **Account**, opt into **Under-value alerts** to get one email per qualifying lot. The defaults are a bid below 60% of the estimate and an end time within 120 minutes. You can limit alerts to a category or a saved search. The shared daily mail budget reserves two attempts for under-value alerts while they are enabled.
 

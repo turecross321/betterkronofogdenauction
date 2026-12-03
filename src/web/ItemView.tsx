@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { FeedDetail, FeedItem } from '../shared/feed'
 import { calendarEvent } from '../shared/calendar'
@@ -6,11 +6,14 @@ import { AUCTION_ORIGIN, expectedUrl, IMAGE_ORIGIN, isSwedishPlate, marketplaceL
 import { cleanVehicleName } from '../shared/vehicleName'
 import type { Language, Locale, Message } from './i18n'
 import { fetchJson, navigate, updatedUrl } from './navigation'
-import { CardEstimate, DetailValuation } from './Valuation'
+import { CardValuation, ValuationBox } from './Valuation'
 import { FavoriteMax, FavoriteStar } from './Favorites'
 import { distanceLabel, useHomePoint } from './homePoint'
+import { haversineKm } from '../shared/query'
 import { CarBlocketButton, CardVehicleActions, CarInfoButton, readVehicleName, RegistryButton, saveVehicleName,
   VehicleFacts, VehicleSpecs } from './VehicleView'
+
+const DetailMap = lazy(() => import('./DetailMap'))
 
 let now = Date.now()
 let timer: ReturnType<typeof setInterval> | undefined
@@ -119,7 +122,7 @@ export function LotCard({ item, locale, isNew, account }: {
             <span aria-hidden="true">{t('newShort')}</span><span className="sr-only">{t('new')}</span>
           </span>}
         </div>
-        {(item.status === 'active' || item.estimate) && <CardEstimate estimate={item.estimate} discount={item.discount} locale={locale} />}
+        <CardValuation item={item} locale={locale} />
       </div>
     </a>
     {account && <FavoriteStar id={item.id} account={account} local={locale} />}
@@ -154,6 +157,27 @@ function CalendarDownloads({ item, local }: { item: FeedDetail; local: Locale })
   </section>
 }
 
+function PickupPlace({ item, locale }: { item: FeedDetail; locale: Locale }) {
+  const { t, number } = locale
+  const home = useHomePoint()
+  const address = item.pickupAddress ?? item.pickup?.address ?? item.address
+  if (!item.pickup?.text && !address) return null
+  const point = item.pickupPoint
+  const external = point
+    ? `https://www.openstreetmap.org/?mlat=${point.lat}&mlon=${point.lng}#map=15/${point.lat}/${point.lng}`
+    : address && `https://www.openstreetmap.org/search?query=${encodeURIComponent(address)}`
+  const pending = item.pickupGeocode === 'pending'
+  return <section className="pickup-place">
+    <h3>{t('pickup')}</h3>
+    {item.pickup?.text && <p>{item.pickup.text}</p>}
+    {address && <p className="pickup-address"><strong>{address}</strong>
+      {home && point && <span>{t('distanceFromHome', { distance: number(haversineKm(home, point)) })}</span>}</p>}
+    {point ? <Suspense fallback={<div className="detail-map" />}><DetailMap point={point} label={t('pickupMapLabel', { address: address ?? '' })} /></Suspense>
+      : address && <p className="fine-print">{t(pending ? 'placeNotLocatedYet' : 'placeNotLocated')}</p>}
+    {external && <a className="external-link" href={external} target="_blank" rel="noreferrer">{t(point ? 'openInMap' : 'searchInMap')} ↗</a>}
+  </section>
+}
+
 function Detail({ item, locale, language, account }: { item: FeedDetail; locale: Locale; language: Language; account?: string }) {
   const { t } = locale
   const distance = distanceLabel(useHomePoint(), item.pickupPoint, locale)
@@ -175,8 +199,8 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
   const auction = expectedUrl(item.url, AUCTION_ORIGIN)
   const photo = (number: number) => t('photo', { number: number + 1, total: images.length })
   const sections: [Message, string | null][] = [
-    ['description', item.description], ['viewing', item.viewing?.text ?? null], ['pickup', item.pickup?.text ?? null],
-    ['fees', item.estimate ? null : item.fees], ['shipping', item.shippingNote ?? (item.shippingOffered ? t('shippingOnly') : null)],
+    ['description', item.description], ['viewing', item.viewing?.text ?? null],
+    ['fees', item.status === 'active' && item.estimate?.basis.length ? null : item.fees], ['shipping', item.shippingNote ?? (item.shippingOffered ? t('shippingOnly') : null)],
   ]
   const searchSection = (item.vehicle || links.length > 0) && <section><h3>{t('relatedSearch')}</h3>
     {item.vehicle && <div className="vehicle-name-editor">
@@ -212,6 +236,7 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
         {distance && <p className="distance">{distance}</p>}
         {item.warnings.length > 0 && <ul className="warning-list">{item.warnings.map(tag => <li key={tag}>{t(tag)}</li>)}</ul>}
         <Price item={item} locale={locale} />
+        <ValuationBox item={item} locale={locale} />
         {account && item.status === 'active' && <FavoriteMax id={item.id} account={account} local={locale} />}
         <div className="detail-actions">
           {auction && <a className="action" href={auction} target="_blank" rel="noreferrer">
@@ -227,7 +252,7 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
       </div>
     </div>
     <div className="detail-sections">
-      <DetailValuation item={item} locale={locale} signedIn={Boolean(account)} />
+      <PickupPlace item={item} locale={locale} />
       <CalendarDownloads item={item} local={locale} />
       {item.vehicle && <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />}
       {item.vehicle && searchSection}

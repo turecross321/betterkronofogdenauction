@@ -54,6 +54,13 @@ function item(id: number, title: string, {
   `).run(id, round, id, title, description, root, leaf, bid, start, ends, status, outcome, price)
 }
 
+// A medium-confidence estimate backed by local sales, as the valuation job would store it.
+function marketEstimate(id: number, value: number, confidence = 'medium') {
+  const sources = JSON.stringify({ history: { value, low: value, high: value, sampleSize: 5, matchNote: 'matchingLocalSales' } })
+  sqlite.prepare(`INSERT INTO item_estimates (item_id, value, confidence, base_value, base_confidence, sources)
+    VALUES (?, ?, ?, ?, ?, ?)`).run(id, value, confidence, value, confidence, sources)
+}
+
 function row(id: number): Lot {
   return sqlite.prepare(`SELECT ${lotColumns} FROM items i WHERE id = ?`).get(id) as unknown as Lot
 }
@@ -105,7 +112,7 @@ it('distinguishes TV sizes, console revisions, bundle titles and vehicles', () =
   expect(identity({ ...lot, title: 'Volvo V70 D5', category_id: '030' }, 'history')).toBeUndefined()
 })
 
-it('combines market agreement, sample size, condition and manual overrides', () => {
+it('combines market agreement, sample size and condition', () => {
   const history = { value: 1300, low: 1200, high: 1400, sampleSize: 5, matchNote: 'matchingLocalSales' } as const
   const auctionet = { ...history, value: 1200, matchNote: 'matchingAuctionetSales' } as const
   expect(combine({}, false)).toBeUndefined()
@@ -114,7 +121,6 @@ it('combines market agreement, sample size, condition and manual overrides', () 
   expect(combine({ history, auctionet }, true)?.confidence).toBe('medium')
   expect(combine({ history, auctionet, utrop: utrop(1300) }, false)).toMatchObject({ value: 1250, confidence: 'high' })
   expect(combine({ history, auctionet, utrop: utrop(100) }, false)?.confidence).toBe('low')
-  expect(combine({ history, manual: { ...history, value: 800, matchNote: 'yourManualValue' } }, true)?.value).toBe(800)
 })
 
 it('uses sold SEK hammer bids, matches titles and persists Auctionet caching, pacing and backoff', async () => {
@@ -223,25 +229,31 @@ it('discards a Tradera response if a lot closes while the lookup is in flight', 
   expect(sqlite.prepare('SELECT item_id FROM valuation_jobs').all()).toEqual([])
 })
 
-it('ranks Deals with cursor pagination, hides low confidence by default and scopes manual values', async () => {
+it('ranks Deals with cursor pagination, hides uncertain estimates by default and ignores start prices alone', async () => {
   item(1, 'iPhone 12', { bid: 200 })
   item(2, 'iPhone 14', { bid: 400 })
   item(3, 'iPhone 15', { bid: 300 })
-  const signedIn = authenticate(1)
-  expect((await request('/api/account/items/1/manual-value', '', 'PUT', { value: 2000 })).status).toBe(401)
-  for (const id of [1, 2]) expect((await request(`/api/account/items/${id}/manual-value`, signedIn, 'PUT', { value: 2000 })).status).toBe(200)
-  const page = async (path: string, cookie?: string) => await (await request(path, cookie)).json() as FeedPage
+  const page = async (path: string) => await (await request(path)).json() as FeedPage
   expect((await page('/api/deals')).items).toEqual([])
+  expect((await page('/api/deals?low=1')).items).toEqual([])
+  marketEstimate(1, 2000)
+  marketEstimate(2, 2000)
+  marketEstimate(3, 2000, 'low')
+  sqlite.exec("INSERT INTO items(id, auction_id, lot_number, title, bid, start_price, first_seen, ends_at, status) VALUES (5, 'round', 5, 'Start only', 100, 1000, 0, " + (now + hour) + ", 'active')")
+  sqlite.exec(`INSERT INTO item_estimates (item_id, value, confidence, base_value, base_confidence, sources)
+    VALUES (5, 1000, 'medium', 1000, 'medium', '{"utrop":{"value":1000,"low":1000,"high":1000,"sampleSize":null,"matchNote":"auctioneerEstimate"}}')`)
+  const deals = await page('/api/deals')
+  expect(deals.items.map(lot => lot.id)).toEqual([1, 2])
+  expect(deals.items[0].estimate).toEqual({ value: 2000, confidence: 'medium', basis: ['history'] })
   expect((await page('/api/deals?low=1')).items.map(lot => lot.id)).toEqual([1, 3, 2])
-  const first = await page('/api/deals?limit=1', signedIn)
+  const first = await page('/api/deals?limit=1')
   expect(first.items.map(lot => lot.id)).toEqual([1])
-  expect((await page(`/api/deals?cursor=${encodeURIComponent(first.nextCursor!)}`, signedIn)).items.map(lot => lot.id)).toEqual([2])
-  expect((await page('/api/deals', authenticate(2))).items).toEqual([])
+  expect((await page(`/api/deals?cursor=${encodeURIComponent(first.nextCursor!)}`)).items.map(lot => lot.id)).toEqual([2])
+  const signedIn = authenticate(1)
   const detail = await (await request('/api/items/1', signedIn)).json() as FeedDetail
-  expect(detail.estimate?.sources.manual?.value).toBe(2000)
-  expect((await (await request('/api/items/1')).json() as FeedDetail).estimate?.value).toBe(1000)
-  expect((await request('/api/account/items/1/manual-value', signedIn, 'DELETE')).status).toBe(204)
-  expect((await page('/api/deals', signedIn)).items.map(lot => lot.id)).toEqual([2])
+  expect(detail.estimate).toMatchObject({ value: 2000, confidence: 'medium' })
+  expect(detail).not.toHaveProperty('manualValue')
+  expect((await request('/api/account/items/1/manual-value', signedIn, 'PUT', { value: 2000 })).status).toBe(404)
 })
 
 it('shares the budget, respects saved search scope and retries one under-value email per user and item', async () => {
@@ -259,7 +271,7 @@ it('shares the budget, respects saved search scope and retries one under-value e
   item(2, 'iPhone 12', { start: 200, bid: 20, ends: now + hour / 2 })
   item(3, 'iPad Air', { start: 100, ends: now + hour / 2 })
   item(4, 'iPhone 12', { start: 200, ends: now + 3 * hour })
-  for (const id of [1, 3, 4]) sqlite.prepare('INSERT INTO manual_values VALUES (1, ?, 1000, 0)').run(id)
+  for (const id of [1, 3, 4]) marketEstimate(id, 1000)
   const mail: Mail[] = []
   const send = vi.fn(async (value: Mail) => { mail.push(value) })
   send.mockRejectedValueOnce(new Error('SMTP failed'))
@@ -276,7 +288,7 @@ it('shares the budget, respects saved search scope and retries one under-value e
   sqlite.exec('DELETE FROM mail_budgets')
   await runDealAlerts(env, clock, { send })
   expect(send).toHaveBeenCalledTimes(2)
-  expect(mail[0].body).toMatch(/Starting price.*200[\s\S]*Your valuation.*1,000[\s\S]*Fees are not included[\s\S]*item=1[\s\S]*auktion\.kronofogden/)
+  expect(mail[0].body).toMatch(/Starting price.*200[\s\S]*Estimated value.*1,000[\s\S]*Local sold lots.*1,000[\s\S]*Fees are not included[\s\S]*item=1[\s\S]*auktion\.kronofogden/)
   expect(sqlite.prepare("SELECT notification_key FROM sent_notifications WHERE user_id = 1").all()).toEqual([{ notification_key: 'deal:1' }])
   sqlite.exec('DELETE FROM saved_searches WHERE id = 1')
   expect(await (await request(prefsPath, cookie)).json()).toMatchObject({ enabled: false, searchId: null })
@@ -284,7 +296,8 @@ it('shares the budget, respects saved search scope and retries one under-value e
 
 it('rechecks the current bid after selecting a deal and before the mail call', async () => {
   item(1, 'iPhone 12', { start: 200 })
-  sqlite.exec('INSERT INTO manual_values VALUES (1, 1, 1000, 0); INSERT INTO alert_prefs(user_id,enabled) VALUES (1,1)')
+  marketEstimate(1, 1000)
+  sqlite.exec('INSERT INTO alert_prefs(user_id,enabled) VALUES (1,1)')
   sqlite.exec(`
     CREATE TRIGGER raise_bid AFTER INSERT ON mail_budgets
     BEGIN UPDATE items SET bid = 600 WHERE id = 1; END

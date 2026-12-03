@@ -266,13 +266,21 @@ export function Feed({ language, local, header, account }: { language: Language;
         {header}
         <BrowseNav local={local} />
         <section className="hero">
-          <h1>{t(deals ? 'deals' : 'heading')}</h1>
+          <h1>{t(deals ? 'dealsTitle' : 'heading')}</h1>
           <p>{t(deals ? 'dealsIntro' : 'intro')}</p>
+          {deals && <p className="hero-note">{t('dealsFeesNote')}</p>}
         </section>
-        {deals ? <label className="check deals-toggle">
-          <input type="checkbox" checked={includeLow} onChange={event => navigate({ low: event.currentTarget.checked ? '1' : null })} />
-          {t('includeLow')}
-        </label> : <>
+        {deals ? <div className="deals-bar">
+          <label className="toggle">
+            <input type="checkbox" role="switch" checked={includeLow} onChange={event => navigate({ low: event.currentTarget.checked ? '1' : null })} />
+            <span><strong>{t('includeLow')}</strong><small>{t('includeLowHelp')}</small></span>
+          </label>
+          <a className="text-button" href={updatedUrl({ deals: null, account: 'list' })} onClick={event => {
+            if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            navigate({ deals: null, account: 'list', low: null })
+          }}>{t('dealAlertsLink')}</a>
+        </div> : <>
         <div className="controls">
           <div className="status-switch" role="group" aria-label={t('auctionStatus')}>
             {statuses.map(value => <button key={value} type="button" aria-pressed={status === value}
@@ -291,7 +299,7 @@ export function Feed({ language, local, header, account }: { language: Language;
             {summary && <Summary summary={summary} locale={local} showOutcomes={status !== 'active'} />}
           </div>
           <div className="account-actions">
-            <button className="text-button" type="button" onClick={() => navigate({ account: 'new' })}>{t('saveSearch')}</button>
+            <button className="button secondary" type="button" onClick={() => navigate({ account: 'new' })}>{t('watchSearch')}</button>
             <label className="sort"><span>{t('sort')}</span>
               <select value={nearest ? 'distance' : sort} onChange={event => navigate({ sort: event.currentTarget.value })}>
                 {sorts.map(value => <option key={value} value={value}>{t(status === 'ended' && (value === 'price-asc' || value === 'price-desc')
@@ -311,9 +319,9 @@ export function Feed({ language, local, header, account }: { language: Language;
       </div>}
       {!items.length && query.data && !busy && !canLoadMore && !query.isFetchNextPageError && <div className="notice empty">
         <strong>{t(deals ? 'noDeals' : 'noLots')}</strong>
-        {!deals && <p>{t('noLotsHelp')}</p>}
+        <p>{t(deals ? 'noDealsHelp' : 'noLotsHelp')}</p>
+        {deals && !includeLow && <button className="button secondary" type="button" onClick={() => navigate({ low: '1' })}>{t('includeLow')}</button>}
       </div>}
-      <footer className="footer"><p>{t('unofficial')}</p></footer>
     </main>
     {detail && <LotDialog key={detail} id={detail} locale={local} language={language} account={account} />}
   </div>

@@ -4,12 +4,12 @@ import { expectedUrl, IMAGE_ORIGIN } from '../../shared/links'
 import { choice, currentPrice, displayPrice, filters, finalPrice, integer, InvalidQuery, statusFilter, visible } from './filters'
 import type { WarningTag } from '../../shared/description'
 import type { ItemEvent } from '../../shared/types'
-import type { FavoriteItem, MapLot } from '../../shared/planning'
+import type { FavoriteItem } from '../../shared/planning'
 import { extractVehicleDetails } from '../../shared/vehicleDetails'
 import { objectPath, ORIGIN } from '../scraper/fetcher'
 import type { App } from './auth'
 import { traderaEnabled } from '../valuation/tradera'
-import { estimateFromRow, valuationFields, valuationJoins, type EstimateRow } from '../valuation/view'
+import { estimateFromRow, parseBasis, valuationFields, valuationJoins, type EstimateRow } from '../valuation/view'
 import { localSales } from '../valuation/history'
 import { parseEventText } from '../scraper/objectDetail'
 
@@ -49,7 +49,7 @@ function readCursor(encoded: string, sort: FeedSort | 'deals' | 'deals-low'): [n
 type CardRow = Omit<FeedItem, 'warnings' | 'vehicle' | 'pickupPoint'> & {
   warningTags: string; hasBlob: number; description: string | null; rootCategory: string | null; leafCategory: string | null
   lat: number | null; lng: number | null
-} & Pick<EstimateRow, 'estimateValue' | 'confidence'>
+} & Pick<EstimateRow, 'estimateValue' | 'confidence'> & { estimateBasis?: string | null }
 const cardColumns = `i.id, i.lot_number AS lotNumber, i.title, i.first_seen AS firstSeen, i.ends_at AS endsAt,
   CASE WHEN i.status = 'closed' THEN 'ended' ELSE 'active' END AS status,
   CASE WHEN i.status = 'closed' THEN ${endedAt} END AS endedAt,
@@ -62,10 +62,10 @@ const categoryJoins = 'LEFT JOIN categories root ON root.id = i.category_id LEFT
 const placeJoins = 'LEFT JOIN locations l ON l.id = i.location_id LEFT JOIN pickup_places p ON p.id = i.pickup_place_id'
 
 function card({ warningTags: encodedWarnings, hasBlob, thumbnailUrl, description, rootCategory, leafCategory,
-  estimateValue, confidence, lat, lng, ...row }: CardRow): FeedItem {
+  estimateValue, confidence, estimateBasis, lat, lng, ...row }: CardRow): FeedItem {
   const warnings = (JSON.parse(encodedWarnings) as WarningTag[]).filter(tag => warningTags.includes(tag))
   return {
-    ...row, warnings, estimate: estimateValue == null ? null : { value: estimateValue, confidence },
+    ...row, warnings, estimate: estimateValue == null ? null : { value: estimateValue, confidence, basis: parseBasis(estimateBasis) },
     pickupPoint: lat === null || lng === null ? null : { lat, lng },
     vehicle: extractVehicleDetails(row.title, description, [rootCategory, leafCategory], row.regnr),
     thumbnailUrl: hasBlob || expectedUrl(thumbnailUrl, IMAGE_ORIGIN) ? `/api/items/${row.id}/thumbnail` : null,
@@ -123,11 +123,12 @@ api.get('/items', async c => {
         SELECT i.id, ${key} AS sortKey FROM items i
         WHERE ${filter.where} ${seek} ORDER BY ${order} LIMIT ?
       )
-      SELECT ${cardColumns}, page.sortKey, ${estimate.value} AS estimateValue, ${estimate.confidence} AS confidence
+      SELECT ${cardColumns}, page.sortKey, ${estimate.value} AS estimateValue, ${estimate.confidence} AS confidence,
+        ${estimate.basis} AS estimateBasis
       FROM page JOIN items i ON i.id = page.id
       ${placeJoins} ${resultsJoin} ${categoryJoins} ${valuationJoins()}
       ORDER BY page.sortKey ${direction}, i.id ${direction}
-    `).bind(...binds, limit + 1, c.get('account')?.id ?? null).all<CardRow & { sortKey: number }>(),
+    `).bind(...binds, limit + 1).all<CardRow & { sortKey: number }>(),
     params.get('summary') === '1' ? summarize(db, filter) : null,
   ])
   const last = page.results[limit - 1]
@@ -147,21 +148,23 @@ api.get('/deals', async c => {
   const estimate = valuationFields(traderaEnabled(c.env))
   const { results } = await c.env.DB.prepare(`
     WITH candidates AS (
-      SELECT i.id, ${estimate.value} AS estimateValue, ${estimate.confidence} AS confidence, ${currentPrice} AS price
+      SELECT i.id, ${estimate.value} AS estimateValue, ${estimate.confidence} AS confidence, ${currentPrice} AS price,
+        ${estimate.basis} AS estimateBasis
       FROM items i ${valuationJoins()} WHERE i.status = 'active' AND i.title IS NOT NULL AND i.lot_number IS NOT NULL
       AND (i.ends_at IS NULL OR i.ends_at > ?)
-      AND (v.item_id IS NOT NULL OR m.item_id IS NOT NULL ${includeLow ? 'OR i.start_price > 0' : ''})
+      -- Deals compare with real prices elsewhere. A start price alone never makes a deal.
+      AND v.item_id IS NOT NULL AND ${estimate.market}
     ), page AS MATERIALIZED (
-      SELECT id, estimateValue, confidence, CAST(round(10000 * (1 - 1.0 * price / estimateValue)) AS INTEGER) AS discount
+      SELECT id, estimateValue, confidence, estimateBasis, CAST(round(10000 * (1 - 1.0 * price / estimateValue)) AS INTEGER) AS discount
       FROM candidates WHERE price >= 0 AND price < estimateValue
       ${includeLow ? '' : "AND confidence IN ('medium', 'high')"} ${seek}
       ORDER BY discount DESC, id DESC LIMIT ?
     )
-    SELECT ${cardColumns}, page.estimateValue, page.confidence, page.discount
+    SELECT ${cardColumns}, page.estimateValue, page.confidence, page.estimateBasis, page.discount
     FROM page JOIN items i ON i.id = page.id
     ${placeJoins} ${resultsJoin} ${categoryJoins}
     ORDER BY page.discount DESC, i.id DESC
-  `).bind(c.get('account')?.id ?? null, Date.now(), ...(position ?? []), limit + 1).all<CardRow & { discount: number }>()
+  `).bind(Date.now(), ...(position ?? []), limit + 1).all<CardRow & { discount: number }>()
   const last = results[limit - 1]
   const nextCursor = results.length > limit ? btoa(JSON.stringify([sort, last.discount, last.id])) : null
   return c.json({ items: results.slice(0, limit).map(card), nextCursor }, 200, personal)
@@ -195,7 +198,7 @@ type DetailRow = CardRow & EstimateRow & {
   auctionId: string; itemNumber: string | null; images: string
   categoryId: string | null; leafCategoryId: string | null; county: string | null
   viewing: string | null; pickup: string | null; fees: string | null
-  shippingNote: string | null; shippingOffered: number | null
+  shippingNote: string | null; shippingOffered: number | null; pickupGeocode: FeedDetail['pickupGeocode']
 }
 const itemEvent = (json: string | null, reference: number): ItemEvent | null =>
   json === null ? null : parseEventText((JSON.parse(json) as ItemEvent).text, reference)
@@ -211,9 +214,9 @@ api.get('/account/favorites', async c => {
   const estimate = valuationFields(traderaEnabled(c.env))
   const { results } = await c.env.DB.prepare(`
     SELECT ${cardColumns}, f.max_price AS maxPrice, i.pickup,
-      ${estimate.value} AS estimateValue, ${estimate.confidence} AS confidence
+      ${estimate.value} AS estimateValue, ${estimate.confidence} AS confidence, ${estimate.basis} AS estimateBasis
     FROM favorites f JOIN items i ON i.id = f.item_id
-    ${placeJoins} ${resultsJoin} ${categoryJoins} ${valuationJoins('?1')}
+    ${placeJoins} ${resultsJoin} ${categoryJoins} ${valuationJoins()}
     WHERE f.user_id = ?1 AND f.removed = 0 AND f.item_id > ?2 AND ${visible} ORDER BY f.item_id LIMIT 61
   `).bind(c.get('account')!.id, after).all<CardRow & { pickup: string | null; maxPrice: number | null }>()
   const items: FavoriteItem[] = results.slice(0, 60).map(({ pickup, maxPrice, ...row }) => {
@@ -223,16 +226,18 @@ api.get('/account/favorites', async c => {
   return c.json({ items, next: results.length > 60 ? items.at(-1)!.id : null }, 200, personal)
 })
 
+// Active lots as cards for the map page. Lots without a located pickup place are included with no point.
 api.get('/map', async c => {
   const after = integer(c.req.query('after') ?? '0')
+  const estimate = valuationFields(traderaEnabled(c.env))
   const { results } = await c.env.DB.prepare(`
-    SELECT i.id, i.title, p.address, p.lat, p.lng FROM items i JOIN pickup_places p ON p.id = i.pickup_place_id
+    SELECT ${cardColumns}, ${estimate.value} AS estimateValue, ${estimate.confidence} AS confidence,
+      ${estimate.basis} AS estimateBasis
+    FROM items i ${placeJoins} ${resultsJoin} ${categoryJoins} ${valuationJoins()}
     WHERE i.status = 'active' AND (i.ends_at IS NULL OR i.ends_at > ?) AND i.id > ? AND i.title IS NOT NULL
     ORDER BY i.id LIMIT 101
-  `).bind(Date.now(), after).all<Omit<MapLot, 'point'> & { lat: number | null; lng: number | null }>()
-  const items: MapLot[] = results.slice(0, 100).map(({ lat, lng, ...lot }) => ({
-    ...lot, point: lat === null || lng === null ? null : { lat, lng },
-  }))
+  `).bind(Date.now(), after).all<CardRow>()
+  const items = results.slice(0, 100).map(card)
   return c.json({ items, next: results.length > 100 ? items.at(-1)!.id : null }, 200, cache)
 })
 
@@ -244,14 +249,14 @@ api.get('/items/:id', async c => {
       l.county, i.viewing, i.pickup, i.fees,
       i.shipping_note AS shippingNote, i.shipping_offered AS shippingOffered,
       ${estimate.value} AS estimateValue, ${estimate.confidence} AS confidence, ${estimate.sources} AS sources,
-      m.value AS manualValue,
+      p.geocode_status AS pickupGeocode,
       (SELECT json_group_array(url ORDER BY position) FROM item_images WHERE item_id = i.id) AS images
     FROM items i ${placeJoins} ${resultsJoin} ${categoryJoins} ${valuationJoins()}
     WHERE i.id = ? AND ${visible}
-  `).bind(c.get('account')?.id ?? null, integer(c.req.param('id'))).first<DetailRow>()
+  `).bind(integer(c.req.param('id'))).first<DetailRow>()
   if (!value) return c.notFound()
   const { auctionId, itemNumber, images, categoryId, leafCategoryId, county, viewing, pickup, fees,
-    shippingNote, shippingOffered, sources, manualValue, ...row } = value
+    shippingNote, shippingOffered, sources, ...row } = value
   const eventReference = row.endsAt ?? row.endedAt ?? row.firstSeen
   const comparisons = await localSales(c.env.DB, {
     id: row.id, title: row.title, description: row.description, category_id: categoryId, leaf_category_id: leafCategoryId,
@@ -259,7 +264,7 @@ api.get('/items/:id', async c => {
   })
   const detail: FeedDetail = {
     ...card(row), description: row.description, itemNumber, fees, shippingNote,
-    estimate: estimateFromRow(value, row.startPrice), manualValue,
+    estimate: estimateFromRow(value, row.startPrice), pickupGeocode: value.pickupGeocode,
     categoryIds: [...new Set([categoryId, leafCategoryId].filter(id => id !== null))],
     location: row.address === null ? null : { address: row.address, county },
     shippingOffered: shippingOffered === null ? null : Boolean(shippingOffered),

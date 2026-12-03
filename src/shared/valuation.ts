@@ -1,6 +1,9 @@
 export type Confidence = 'low' | 'medium' | 'high'
-export type SourceName = 'utrop' | 'history' | 'auctionet' | 'tradera' | 'manual'
-export type MatchNote = 'auctioneerEstimate' | 'matchingLocalSales' | 'matchingAuctionetSales' | 'traderaSuggestion' | 'yourManualValue'
+export type SourceName = 'utrop' | 'history' | 'auctionet' | 'tradera'
+// Sources that compare with real prices elsewhere. The start price (utrop) alone is not a market valuation.
+export const marketSources = ['history', 'auctionet', 'tradera'] as const satisfies readonly SourceName[]
+export type MarketSource = typeof marketSources[number]
+export type MatchNote = 'auctioneerEstimate' | 'matchingLocalSales' | 'matchingAuctionetSales' | 'traderaSuggestion'
 
 export interface SourceValue {
   value: number
@@ -13,6 +16,8 @@ export interface SourceValue {
 export interface EstimateSummary {
   value: number
   confidence: Confidence
+  // Outside sources behind the value. Empty when the value only repeats the start price.
+  basis: MarketSource[]
 }
 
 export interface Estimate extends EstimateSummary {

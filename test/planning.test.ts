@@ -245,8 +245,8 @@ it('dedupes pickup addresses, spaces requests, caches success and never retries 
     .toEqual([{ geocode_status: 'located' }, { geocode_status: 'failed' }, { geocode_status: 'missing' }])
   vi.spyOn(Date, 'now').mockReturnValue(winter)
   expect(await (await request('map')).json()).toMatchObject({
-    items: [{ id: 1, point: { lat: 59, lng: 18 } }, { id: 2, point: { lat: 59, lng: 18 } },
-      { id: 3, point: null }, { id: 4, point: null }],
+    items: [{ id: 1, pickupPoint: { lat: 59, lng: 18 } }, { id: 2, pickupPoint: { lat: 59, lng: 18 } },
+      { id: 3, pickupPoint: null }, { id: 4, pickupPoint: null }],
   })
 })
 

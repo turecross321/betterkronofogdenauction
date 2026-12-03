@@ -198,10 +198,9 @@ it('keeps the address cooldown and daily IP counters in the admission transactio
   expect(sqlite.prepare('SELECT login FROM mail_daily').get()?.login).toBe(9)
 })
 
-it('keeps manual values out of the edge cache and rate-limits without D1 writes', async () => {
+it('keeps signed-in detail responses out of the edge cache and rate-limits without D1 writes', async () => {
   const cookie = await login()
   item(1, 'Test TV', Date.now() + 60_000)
-  expect((await request('/api/account/items/1/manual-value', 'PUT', { value: 1950 }, cookie)).status).toBe(200)
   const entries = new Map<string, Response>()
   vi.stubGlobal('caches', { default: {
     match: async (key: Request) => entries.get(key.url)?.clone(),
@@ -211,11 +210,11 @@ it('keeps manual values out of the edge cache and rate-limits without D1 writes'
   const limit = vi.fn<RateLimit['limit']>().mockResolvedValue({ success: true })
   env = { DB: env.DB, PUBLIC_URL: canonical, PUBLIC_RATE_LIMIT: { limit } }
   const detail = (session?: string) => request('/api/items/1', 'GET', undefined, session, canonical, canonical)
-  expect(await (await detail()).json()).toMatchObject({ manualValue: null })
+  expect(await (await detail()).json()).toMatchObject({ id: 1 })
   const privateResponse = await detail(cookie)
   expect(privateResponse.headers.get('Cache-Control')).toBe('no-store')
-  expect(await privateResponse.json()).toMatchObject({ manualValue: 1950 })
-  expect(await (await detail()).json()).toMatchObject({ manualValue: null })
+  expect(await privateResponse.json()).toMatchObject({ id: 1 })
+  expect(await (await detail()).json()).toMatchObject({ id: 1 })
   expect(entries.size).toBe(1)
   expect(await (await request('/api/items?q=tv&q=other', 'GET', undefined, undefined, canonical, canonical)).status).toBe(400)
   expect(limit.mock.calls[0][0].key).toMatch(/^[a-f0-9]{64}$/)

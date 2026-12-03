@@ -8,7 +8,7 @@ import { LotCard, LotDialog } from './ItemView'
 import { Privacy, Unsubscribe } from './Privacy'
 import { setHomePoint } from './homePoint'
 import { locale, type Language } from './i18n'
-import { accountRequest, fetchJson, navigate, useParams } from './navigation'
+import { accountRequest, fetchJson, navigate, updatedUrl, useParams } from './navigation'
 
 interface Session { turnstileSiteKey: string | null; account: { email: string; language: Language } | null }
 const colours = '(prefers-color-scheme: dark)'
@@ -76,11 +76,22 @@ export function App() {
   const view = params.get('view')
   const detail = params.get('item')
   const signInPage = Boolean(token || params.has('login') || (!account && (view === 'favorites' || accountPage)))
+  // The home link keeps only the visitor's language and theme choices.
+  const homeParams = new URLSearchParams()
+  for (const key of ['lang', 'theme']) { const value = params.get(key); if (value) homeParams.set(key, value) }
+  const home = '/' + (homeParams.size ? '?' + homeParams : '')
   const header = <header className="site-header">
-    <div className="brand"><div className="brand-icon" aria-hidden="true"><i /><i /><i /></div>{t('brand')}</div>
+    <a className="brand" href={home} aria-label={t('homeLink')} onClick={event => {
+      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      setToken(null)
+      history.pushState(null, '', home)
+      window.dispatchEvent(new Event('feed-url'))
+      window.scrollTo(0, 0)
+    }}><span className="brand-icon" aria-hidden="true"><i /><i /><i /></span>{t('brand')}</a>
     <div className="preferences">
       {!signInPage && !accountPage && <button className="text-button account-nav" type="button"
-        onClick={() => navigate(account ? { account: 'list' } : { login: '1' })}>{t(account ? 'account' : 'signIn')}</button>}
+        onClick={() => navigate(account ? { account: 'list', item: null } : { login: '1', item: null })}>{t(account ? 'accountNav' : 'signIn')}</button>}
       <div className="language" role="group" aria-label={t('language')}>
         {(['sv', 'en'] as const).map(value => <button key={value} type="button" aria-label={t(value)} title={t(value)}
           aria-pressed={language === value} onClick={() => void setLanguage(value)}>{value.toUpperCase()}</button>)}
@@ -89,13 +100,14 @@ export function App() {
         onClick={() => navigate({ theme: dark ? 'light' : 'dark' }, true)}>{dark ? '☼' : '◐'}</button>
     </div>
   </header>
-  const pageHeader = <>{header}<p className="site-disclaimer">{t('unofficial')}</p>
-    {preferenceError && <p className="account-error" role="alert">{t('account_error')}</p>}</>
+  const pageHeader = <>{header}
+    {preferenceError && <p className="form-message error" role="alert">{t('account_error')}</p>}</>
   const footer = <footer className="container site-footer">
     <span>{t('unofficial')}</span>
-    <a href="?view=privacy" onClick={event => {
+    <a href={updatedUrl({ view: 'privacy', account: null, login: null, item: null, deals: null })} onClick={event => {
+      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
       event.preventDefault()
-      navigate({ view: 'privacy', account: null, login: null, item: null })
+      navigate({ view: 'privacy', account: null, login: null, item: null, deals: null })
     }}>{t('privacy')}</a>
   </footer>
   const endSession = async (remove = false) => {
@@ -123,7 +135,7 @@ export function App() {
     <main className="container">
       {pageHeader}
       <BrowseNav local={local} />
-      {view === 'map' ? <Suspense fallback={<p role="status">{t('loading')}</p>}><MapPage local={local} /></Suspense>
+      {view === 'map' ? <Suspense fallback={<p role="status">{t('loading')}</p>}><MapPage local={local} account={account?.email} /></Suspense>
         : account && <FavoritesPage local={local} account={account.email}
           renderCard={item => <LotCard item={item} locale={local} account={account.email} isNew={false} />} />}
     </main>

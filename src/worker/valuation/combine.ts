@@ -1,4 +1,4 @@
-import type { Estimate, MatchNote, SourceValue } from '../../shared/valuation'
+import { marketSources, type Estimate, type MatchNote, type SourceValue } from '../../shared/valuation'
 
 export function median(sorted: number[]) {
   const middle = Math.floor(sorted.length / 2)
@@ -16,11 +16,11 @@ export function comparableSales(prices: number[], matchNote: MatchNote): SourceV
 }
 
 export function combine(sources: Estimate['sources'], conditionWarning: boolean): Estimate | undefined {
-  const { manual, utrop, history, auctionet, tradera } = sources
+  const { utrop, history, auctionet, tradera } = sources
   const market = [history, auctionet, tradera].filter(source => source !== undefined)
   const estimates = market.map(source => source.value).sort((a, b) => a - b)
-  if (!estimates.length && !utrop && !manual) return
-  const value = estimates.length ? median(estimates) : utrop?.value ?? manual!.value
+  if (!estimates.length && !utrop) return
+  const value = estimates.length ? median(estimates) : utrop!.value
   const values = utrop && market.length ? [utrop.value, ...estimates] : estimates
   const spread = values.length ? Math.max(...values) / Math.min(...values) : 1
   const consistent = market.every(source => source.high / source.low <= 2)
@@ -30,5 +30,5 @@ export function combine(sources: Estimate['sources'], conditionWarning: boolean)
     (utrop && market.some(source => (source.sampleSize ?? 0) >= 3 || source.high / source.low <= 1.35)))) confidence = 'medium'
   if (market.length >= 2 && strongSample && spread <= 1.25 && consistent) confidence = 'high'
   if (conditionWarning) confidence = confidence === 'high' ? 'medium' : 'low'
-  return { value: manual?.value ?? value, confidence: manual ? (conditionWarning ? 'medium' : 'high') : confidence, sources }
+  return { value, confidence, basis: marketSources.filter(name => sources[name]), sources }
 }
