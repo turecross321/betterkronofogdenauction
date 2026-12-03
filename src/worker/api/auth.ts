@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import { stockholmDay } from '../../shared/stockholm'
 import { configuredMailer, consoleMode, invited, isLocal, isLoopback, publicOrigin, type Account, type Env } from '../environment'
 import { emailAddress, type Mailer } from '../mail/smtp'
 
@@ -151,14 +152,18 @@ authApi.post('/logout', async c => {
   return c.json({ ok: true })
 })
 
-export async function takeMailBudget(db: D1Database, user: number, now: number, urgent = false) {
+export async function takeMailBudget(db: D1Database, user: number, now: number, urgent: boolean | 'favorite' | 'digest' = false) {
   const used = await db.prepare(`
     INSERT INTO mail_budgets VALUES (?1, ?2, 1)
     ON CONFLICT(user_id) DO UPDATE SET day = ?2, count = CASE WHEN day = ?2 THEN count + 1 ELSE 1 END
-    WHERE day < ?2 OR (day = ?2 AND count <
-      CASE WHEN ?3 = 0 AND EXISTS (SELECT 1 FROM alert_prefs WHERE user_id = ?1 AND enabled = 1) THEN 6 ELSE 8 END)
+    WHERE day < ?2 OR (day = ?2 AND count < 8
+      - CASE WHEN ?3 IN (0, 3) AND EXISTS (SELECT 1 FROM alert_prefs WHERE user_id = ?1 AND enabled = 1) THEN 2 ELSE 0 END
+      - CASE WHEN ?3 != 2 AND EXISTS (SELECT 1 FROM favorites f JOIN items i ON i.id = f.item_id
+        WHERE f.user_id = ?1 AND f.removed = 0 AND i.status = 'active') THEN 2 ELSE 0 END
+      - CASE WHEN ?3 = 0 AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND digest_enabled = 1
+        AND (digest_day < ?4 OR digest_due_at < 9007199254740991)) THEN 1 ELSE 0 END)
     RETURNING count
-  `).bind(user, Math.floor(now / day), Number(urgent)).first()
+  `).bind(user, Math.floor(now / day), urgent === 'digest' ? 3 : urgent === 'favorite' ? 2 : Number(urgent), stockholmDay(now)).first()
   return used !== null
 }
 

@@ -3,6 +3,9 @@ import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-q
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { defaultSort, sorts, statuses, warningTags, type FeedFacets, type FeedItem, type FeedPage,
   type FeedStatus, type SearchSummary, type SyncStatus } from '../shared/feed'
+import { haversineKm } from '../shared/query'
+import { BrowseNav } from './BrowseNav'
+import { useHomePoint } from './homePoint'
 import type { Language, Locale } from './i18n'
 import { LotCard, LotDialog } from './ItemView'
 import { fetchJson, navigate, readLocal, updatedUrl, useParams, writeLocal } from './navigation'
@@ -53,6 +56,7 @@ export function FacetSelect({ value, options, fallback, update, label }: {
 }
 
 const filterKeys = ['category', 'county', 'maxPrice', 'shipping', 'warning', 'exclude'] as const
+const browserFilters = [...filterKeys, 'maxKm'] as const
 
 function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSearchParams; t: Locale['t'] }) {
   const { data } = useQuery({
@@ -61,6 +65,8 @@ function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSea
   })
   const warnings = params.getAll('warning')
   const maxPrice = params.get('maxPrice') ?? ''
+  const maxKm = params.get('maxKm') ?? ''
+  const home = useHomePoint()
   return <div id="filters" className="filter-panel">
     <div className="filter-fields">
       <FacetSelect label={t('category')} options={data?.categories ?? []} value={params.get('category') ?? ''}
@@ -75,6 +81,14 @@ function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSea
             else event.currentTarget.value = maxPrice
           }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
       </label>
+      <label className="field">{t('maxDistance')}
+        <input key={maxKm} defaultValue={maxKm} type="number" min="0" max="20040" step="any" disabled={!home}
+          onBlur={event => {
+            if (event.currentTarget.validity.valid) navigate({ maxKm: event.currentTarget.value || null })
+            else event.currentTarget.value = maxKm
+          }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+      </label>
+      {!home && <a className="text-button" href={updatedUrl({ view: 'map' })}>{t('setHomeOnMap')}</a>}
       <label className="check shipping"><input type="checkbox" checked={params.get('shipping') === '1'}
         onChange={event => navigate({ shipping: event.currentTarget.checked ? '1' : null })} />{t('shippingOnly')}</label>
       <label className="field"><span>{t('excludedWords')}</span>
@@ -90,7 +104,7 @@ function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSea
             ? [...warnings, tag] : warnings.filter(warning => warning !== tag) })} />{t(tag)}
         </label>)}</div>
       </fieldset>
-      <button className="text-button" type="button" onClick={() => navigate(Object.fromEntries(filterKeys.map(key => [key, null])))}>{t('reset')}</button>
+      <button className="text-button" type="button" onClick={() => navigate(Object.fromEntries(browserFilters.map(key => [key, null])))}>{t('reset')}</button>
     </div>
   </div>
 }
@@ -131,9 +145,9 @@ function useVisit() {
   return last
 }
 
-function VirtualGrid({ items, locale, lastVisit, above, loadMore, canLoadMore }: {
+function VirtualGrid({ items, locale, lastVisit, above, loadMore, canLoadMore, account }: {
   items: FeedItem[]; locale: Locale; lastVisit: number;
-  above: React.RefObject<HTMLElement | null>; loadMore: () => void; canLoadMore: boolean
+  above: React.RefObject<HTMLElement | null>; loadMore: () => void; canLoadMore: boolean; account?: string
 }) {
   const list = useRef<HTMLDivElement>(null)
   const [layout, setLayout] = useState({ columns: 1, top: 0 })
@@ -163,7 +177,7 @@ function VirtualGrid({ items, locale, lastVisit, above, loadMore, canLoadMore }:
   return <div ref={list} className="lots" style={{ height: grid.getTotalSize() }}>
     {virtualRows.map(row => <div key={row.key} className="lot-row" data-index={row.index} ref={grid.measureElement}
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, transform: `translateY(${row.start - top}px)` }}>
-      {items.slice(row.index * columns, (row.index + 1) * columns).map(item => <LotCard key={item.id} item={item} locale={locale}
+      {items.slice(row.index * columns, (row.index + 1) * columns).map(item => <LotCard key={item.id} item={item} locale={locale} account={account}
         isNew={item.status === 'active' && lastVisit > 0 && item.firstSeen > lastVisit} />)}
     </div>)}
   </div>
@@ -176,12 +190,18 @@ export function Feed({ language, local, header, account }: { language: Language;
   const requestedStatus = params.get('status')
   const status = statuses.find(value => value === requestedStatus) ?? 'active'
   const sort = sorts.find(value => value === params.get('sort')) ?? defaultSort(status)
+  const home = useHomePoint()
+  const nearest = Boolean(home && params.get('sort') === 'distance')
+  const distanceInput = params.get('maxKm')
+  const limitKm = home && distanceInput && /^\d+(?:\.\d+)?$/.test(distanceInput) && Number(distanceInput) <= 20040
+    ? Number(distanceInput) : null
   const search = params.get('q') ?? ''
-  const numberOfFilters = filterKeys.reduce((count, key) => count + params.getAll(key).filter(Boolean).length, 0)
+  const numberOfFilters = browserFilters.reduce((count, key) => count + params.getAll(key).filter(Boolean).length, 0)
   const filtered = Boolean(search.trim() || numberOfFilters)
   const showFilters = params.get('filters') === '1'
   const detail = params.get('item')
   const deals = params.get('deals') === '1'
+  const byDistance = !deals && (nearest || limitKm !== null)
   const includeLow = params.get('low') === '1'
   const lastVisit = useVisit()
   const above = useRef<HTMLDivElement>(null)
@@ -192,12 +212,24 @@ export function Feed({ language, local, header, account }: { language: Language;
   const endpoint = deals ? 'deals' : 'items'
   const signature = deals ? `low=${Number(includeLow)}` : request.toString()
   const query = useInfiniteQuery<FeedPage, Error, InfiniteData<FeedPage, string | null>, readonly unknown[], string | null>({
-    queryKey: ['lots', endpoint, signature, account], initialPageParam: null as string | null, staleTime: 30_000,
+    queryKey: ['lots', endpoint, signature, account, byDistance], initialPageParam: null as string | null, staleTime: 30_000,
     refetchOnWindowFocus: false,
-    refetchInterval: query => query.state.data?.pages.length === 1 &&
-      (deals || status !== 'ended' || query.state.data.pages[0].items.some(item => item.outcome === 'unknown')) ? 60_000 : false,
-    queryFn: ({ pageParam, signal }) => {
+    refetchInterval: query => byDistance || (query.state.data?.pages.length === 1 &&
+      (deals || status !== 'ended' || query.state.data.pages[0].items.some(item => item.outcome === 'unknown'))) ? 60_000 : false,
+    queryFn: async ({ pageParam, signal }) => {
       const page = new URLSearchParams(signature)
+      if (byDistance) {
+        const items: FeedItem[] = []
+        let cursor: string | null = null
+        page.set('limit', '60')
+        do {
+          if (cursor) page.set('cursor', cursor)
+          const result: FeedPage = await fetchJson('/api/items?' + page, signal)
+          items.push(...result.items)
+          cursor = result.nextCursor
+        } while (cursor)
+        return { items, nextCursor: null }
+      }
       if (pageParam) page.set('cursor', pageParam)
       else if (!deals && filtered) page.set('summary', '1')
       return fetchJson<FeedPage>(`/api/${endpoint}?${page}`, signal)
@@ -206,18 +238,24 @@ export function Feed({ language, local, header, account }: { language: Language;
   })
   const items = useMemo(() => {
     const seen = new Set<number>()
-    return (query.data?.pages.flatMap(page => page.items) ?? []).filter(item => {
+    const lots = (query.data?.pages.flatMap(page => page.items) ?? []).filter(item => {
       if (seen.has(item.id)) return false
       seen.add(item.id)
       return true
     })
-  }, [query.data])
+    if (!byDistance || !home) return lots
+    const distances = lots.map(item => ({ item, km: item.pickupPoint ? haversineKm(home, item.pickupPoint) : Infinity }))
+      .filter(({ km }) => limitKm === null || km <= limitKm)
+    if (nearest) distances.sort((a, b) => a.km - b.km)
+    return distances.map(({ item }) => item)
+  }, [query.data, byDistance, home, limitKm, nearest])
 
-  const previous = useRef(signature)
+  const viewKey = JSON.stringify([signature, nearest, limitKm])
+  const previous = useRef(viewKey)
   useLayoutEffect(() => {
-    if (previous.current !== signature) window.scrollTo(0, 0)
-    previous.current = signature
-  }, [signature])
+    if (previous.current !== viewKey) window.scrollTo(0, 0)
+    previous.current = viewKey
+  }, [viewKey])
   const summary = query.data?.pages[0]?.summary
   const canLoadMore = query.hasNextPage && !query.isFetching && !query.isFetchNextPageError
   const busy = query.isPending || query.isFetchingNextPage
@@ -226,15 +264,7 @@ export function Feed({ language, local, header, account }: { language: Language;
     <main className="container">
       <div ref={above}>
         {header}
-        <nav className="browse-nav" aria-label={t('browseNavigation')}>
-          {[false, true].map(show => <a key={Number(show)} aria-current={show === deals ? 'page' : undefined}
-            href={updatedUrl({ deals: show ? '1' : null, item: null })}
-            onClick={event => {
-              if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-              event.preventDefault()
-              navigate({ deals: show ? '1' : null, item: null })
-            }}>{t(show ? 'deals' : 'auctions')}</a>)}
-        </nav>
+        <BrowseNav local={local} />
         <section className="hero">
           <h1>{t(deals ? 'deals' : 'heading')}</h1>
           <p>{t(deals ? 'dealsIntro' : 'intro')}</p>
@@ -263,16 +293,17 @@ export function Feed({ language, local, header, account }: { language: Language;
           <div className="account-actions">
             <button className="text-button" type="button" onClick={() => navigate({ account: 'new' })}>{t('saveSearch')}</button>
             <label className="sort"><span>{t('sort')}</span>
-              <select value={sort} onChange={event => navigate({ sort: event.currentTarget.value })}>
+              <select value={nearest ? 'distance' : sort} onChange={event => navigate({ sort: event.currentTarget.value })}>
                 {sorts.map(value => <option key={value} value={value}>{t(status === 'ended' && (value === 'price-asc' || value === 'price-desc')
                   ? (value === 'price-asc' ? 'soldPriceAscending' : 'soldPriceDescending') : value)}</option>)}
+                <option value="distance" disabled={!home}>{t('nearest')}</option>
               </select>
             </label>
           </div>
         </div>
         </>}
       </div>
-      <VirtualGrid key={signature} items={items} locale={local} lastVisit={lastVisit}
+      <VirtualGrid key={viewKey} items={items} locale={local} lastVisit={lastVisit} account={account}
         above={above} canLoadMore={canLoadMore} loadMore={() => { void query.fetchNextPage() }} />
       {busy && <p className="notice" role="status">{t(query.isPending ? 'loading' : 'loadingMore')}</p>}
       {(query.isError && (!query.data || query.isFetchNextPageError)) && <div className="notice" role="alert">

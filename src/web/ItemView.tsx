@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { FeedDetail, FeedItem } from '../shared/feed'
+import { calendarEvent } from '../shared/calendar'
 import { AUCTION_ORIGIN, expectedUrl, IMAGE_ORIGIN, isSwedishPlate, marketplaceLinks } from '../shared/links'
 import { cleanVehicleName } from '../shared/vehicleName'
 import type { Language, Locale, Message } from './i18n'
 import { fetchJson, navigate, updatedUrl } from './navigation'
 import { CardEstimate, DetailValuation } from './Valuation'
+import { FavoriteMax, FavoriteStar } from './Favorites'
+import { distanceLabel, useHomePoint } from './homePoint'
 import { CarBlocketButton, CardVehicleActions, CarInfoButton, readVehicleName, RegistryButton, saveVehicleName,
   VehicleFacts, VehicleSpecs } from './VehicleView'
 
@@ -86,10 +89,11 @@ function Image({ src, fallback, eager, locale }: { src: string | null; fallback?
     onError={() => setFailed(previous => [...previous, url])} />
 }
 
-export function LotCard({ item, locale, isNew }: {
-  item: FeedItem; locale: Locale; isNew: boolean
+export function LotCard({ item, locale, isNew, account }: {
+  item: FeedItem; locale: Locale; isNew: boolean; account?: string
 }) {
   const { t } = locale
+  const distance = distanceLabel(useHomePoint(), item.pickupPoint, locale)
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
     event.preventDefault()
@@ -105,7 +109,8 @@ export function LotCard({ item, locale, isNew }: {
       </div>
       <div className="lot-text">
         <h2>{itemTitle(item, locale)}</h2>
-        {item.address && <div className="address" title={item.address}>{item.address}</div>}
+        {(item.pickupAddress ?? item.address) && <div className="address" title={item.pickupAddress ?? item.address ?? ''}>{item.pickupAddress ?? item.address}</div>}
+        {distance && <div className="distance">{distance}</div>}
         {item.status === 'ended' && <div className="ended-date"><Timing item={item} locale={locale} /></div>}
         {item.vehicle && <VehicleSpecs vehicle={item.vehicle} locale={locale} />}
         <div className="price-row">
@@ -117,6 +122,7 @@ export function LotCard({ item, locale, isNew }: {
         {(item.status === 'active' || item.estimate) && <CardEstimate estimate={item.estimate} discount={item.discount} locale={locale} />}
       </div>
     </a>
+    {account && <FavoriteStar id={item.id} account={account} local={locale} />}
     <CardVehicleActions item={item} />
     {item.warnings.length > 0 && <div className="card-warning" title={item.warnings.map(tag => t(tag)).join(', ')}>
       {t(item.warnings[0])}{item.warnings.length > 1 && <span aria-hidden="true"> +{item.warnings.length - 1}</span>}
@@ -124,8 +130,33 @@ export function LotCard({ item, locale, isNew }: {
   </article>
 }
 
-function Detail({ item, locale, language, signedIn }: { item: FeedDetail; locale: Locale; language: Language; signedIn: boolean }) {
+function CalendarDownloads({ item, local }: { item: FeedDetail; local: Locale }) {
+  const { t } = local
+  const events = [
+    { kind: 'end', label: 'auctionEnd', startsAt: item.status === 'active' ? item.endsAt : null },
+    { kind: 'viewing', label: 'viewing', ...item.viewing },
+    { kind: 'pickup', label: 'pickup', ...item.pickup },
+  ] as const
+  const valid = events.filter(event => event.startsAt != null)
+  if (!valid.length) return null
+  return <section><h3>{t('calendar')}</h3>
+    <div className="calendar-links">{valid.map(event => <button key={event.kind} className="text-button" type="button"
+      onClick={() => {
+        const content = calendarEvent({ ...event, startsAt: event.startsAt!, itemId: item.id,
+          title: t(event.label) + ' · ' + itemTitle(item, local), url: item.url })
+        const url = URL.createObjectURL(new Blob([content], { type: 'text/calendar;charset=utf-8' }))
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = 'auction-' + item.id + '-' + event.kind + '.ics'
+        anchor.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1_000)
+      }}>{t(event.label)} (.ics)</button>)}</div>
+  </section>
+}
+
+function Detail({ item, locale, language, account }: { item: FeedDetail; locale: Locale; language: Language; account?: string }) {
   const { t } = locale
+  const distance = distanceLabel(useHomePoint(), item.pickupPoint, locale)
   const [selected, setSelected] = useState(0)
   const [nameDraft, setNameDraft] = useState<string | null>(() => item.vehicle ? readVehicleName(item.id) : null)
   const [registryFeedback, setRegistryFeedback] = useState<'plateCopied' | 'plateCopyFailed' | null>(null)
@@ -174,11 +205,14 @@ function Detail({ item, locale, language, signedIn }: { item: FeedDetail; locale
         <div className="detail-status">
           {item.status === 'ended' && <OutcomeBadge outcome={item.outcome} locale={locale} />}
           <span className={`timing ${item.status}`}><Timing item={item} locale={locale} /></span>
+          {account && <FavoriteStar id={item.id} account={account} local={locale} />}
         </div>
         <h2 id="detail-title">{itemTitle(item, locale)}</h2>
-        {item.address && <p className="address">{item.address}</p>}
+        {(item.pickupAddress ?? item.address) && <p className="address">{item.pickupAddress ?? item.address}</p>}
+        {distance && <p className="distance">{distance}</p>}
         {item.warnings.length > 0 && <ul className="warning-list">{item.warnings.map(tag => <li key={tag}>{t(tag)}</li>)}</ul>}
         <Price item={item} locale={locale} />
+        {account && item.status === 'active' && <FavoriteMax id={item.id} account={account} local={locale} />}
         <div className="detail-actions">
           {auction && <a className="action" href={auction} target="_blank" rel="noreferrer">
             {t(item.status === 'active' ? 'bidButton' : 'officialPage')}
@@ -193,11 +227,22 @@ function Detail({ item, locale, language, signedIn }: { item: FeedDetail; locale
       </div>
     </div>
     <div className="detail-sections">
-      <DetailValuation item={item} locale={locale} signedIn={signedIn} />
+      <DetailValuation item={item} locale={locale} signedIn={Boolean(account)} />
+      <CalendarDownloads item={item} local={locale} />
       {item.vehicle && <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />}
       {item.vehicle && searchSection}
       {sections.map(([key, value]) => value && <section key={key}><h3>{t(key)}</h3><p>{value}</p></section>)}
       {!item.vehicle && searchSection}
+      <section><h3>{t('similarSales')}</h3>
+        {item.similarSales.length ? <ul className="similar-sales">{item.similarSales.map(sale => <li key={sale.id}>
+          <a href={updatedUrl({ item: String(sale.id) })} onClick={event => {
+            if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            navigate({ item: String(sale.id) }, true)
+          }}>{sale.title ?? t('lot', { number: sale.id })}</a>
+          <span>{locale.money(sale.price)} · {sale.date === null ? t('endDateUnknown') : locale.date(sale.date)}</span>
+        </li>)}</ul> : <p>{t('noSimilarSales')}</p>}
+      </section>
     </div>
   </>
 }
@@ -223,7 +268,7 @@ export function LotDialog({ id, locale, language, account }: { id: string; local
     onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === event.currentTarget) close() }}>
     <div className="detail-inner">
       <button className="dialog-close icon-button" type="button" aria-label={t('close')} title={t('close')} onClick={close}>×</button>
-      {query.data ? <Detail key={account + ':' + id} item={query.data} locale={locale} language={language} signedIn={Boolean(account)} />
+      {query.data ? <Detail key={account + ':' + id} item={query.data} locale={locale} language={language} account={account} />
         : query.isPending ? <p className="notice" role="status">{t('loadingDetail')}</p>
         : <div className="notice" role="alert">{t('detailError')} <button type="button" onClick={() => void query.refetch()}>{t('retry')}</button></div>}
     </div>

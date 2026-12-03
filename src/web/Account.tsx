@@ -3,20 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { warningTags, type FeedFacets } from '../shared/feed'
 import { searchFromParams, searchParams, type SavedSearch, type SearchForm } from '../shared/savedSearch'
 import type { DealPreferences } from '../shared/valuation'
+import type { MailPreferences } from '../shared/planning'
 import { FacetSelect } from './Feed'
 import type { Language, Locale, Message } from './i18n'
-import { fetchJson, navigate, useParams } from './navigation'
-
-export async function accountRequest<T>(path: string, method: string, body?: unknown): Promise<T> {
-  const response = await fetch(`/api/${path}`, {
-    method, ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-  })
-  if (response.status === 401) window.dispatchEvent(new Event('session-expired'))
-  if (response.status === 204) return undefined as T
-  const data = await response.json<{ error?: string }>().catch(() => null)
-  if (!response.ok) throw new Error(data?.error ?? 'account_error')
-  return data as T
-}
+import { accountRequest, fetchJson, navigate, useParams } from './navigation'
 
 function message(error: unknown): Message {
   const key = error instanceof Error ? error.message : ''
@@ -83,7 +73,7 @@ export function Login({ token, onToken, onSignIn, language, browseOpen, local }:
       {token && <button className="text-button" onClick={() => { onToken(null); setError(undefined) }}>{t('requestAnother')}</button>}
       {browseOpen && <button className="text-button" onClick={() => {
         onToken(null)
-        navigate({ login: null, account: null })
+        navigate({ login: null, account: null, view: null })
       }}>{t('backToFeed')}</button>}
     </div>
   </section>
@@ -123,6 +113,12 @@ function Editor({ value, facets, onSave, onClose, local }: {
         fallback={t('anyCategory')} update={next => update('category', next)} />
       <FacetSelect label={t('county')} options={facets?.counties ?? []} value={draft.county}
         fallback={t('anyCounty')} update={next => update('county', next)} />
+      <label className="field">{t('delivery')}
+        <select value={draft.delivery} onChange={event => update('delivery', event.currentTarget.value === 'digest' ? 'digest' : 'instant')}>
+          <option value="instant">{t('instantDelivery')}</option>
+          <option value="digest">{t('digestDelivery')}</option>
+        </select>
+      </label>
     </div>
     <label className="check"><input type="checkbox" checked={draft.shipping}
       onChange={event => update('shipping', event.currentTarget.checked)} />{t('shippingOnly')}</label>
@@ -191,6 +187,38 @@ function DealAlertEditor({ value, searches, categories, local, onSave }: {
   </form>
 }
 
+function FavoriteMailSettings({ value, local, onSave }: {
+  value: MailPreferences; local: Locale; onSave: (value: MailPreferences) => void
+}) {
+  const { t } = local
+  const [minutes, setMinutes] = useState(String(value.favoriteEndMinutes))
+  const [enabled, setEnabled] = useState(value.digestEnabled)
+  const [notice, setNotice] = useState<Message>()
+  const [busy, setBusy] = useState(false)
+  return <form className="account-form deal-settings" onSubmit={async event => {
+    event.preventDefault()
+    setBusy(true)
+    setNotice(undefined)
+    try {
+      onSave(await accountRequest<MailPreferences>('account/mail-preferences', 'PUT', {
+        favoriteEndMinutes: Number(minutes), digestEnabled: enabled,
+      }))
+      setNotice('saved')
+    } catch (error) { setNotice(message(error)) }
+    finally { setBusy(false) }
+  }}>
+    <h2>{t('favoriteMailPreferences')}</h2>
+    <label className="field">{t('favoriteEndMinutes')}
+      <input type="number" inputMode="numeric" min="1" max="10080" required value={minutes}
+        onChange={event => setMinutes(event.currentTarget.value)} />
+    </label>
+    <label className="check"><input type="checkbox" checked={enabled}
+      onChange={event => setEnabled(event.currentTarget.checked)} />{t('enableDigest')}</label>
+    <button className="action" disabled={busy}>{t('save')}</button>
+    {notice && <p role={notice === 'saved' ? 'status' : 'alert'}>{t(notice)}</p>}
+  </form>
+}
+
 export function AccountPanel({ email, local, onSignOut }: { email: string; local: Locale; onSignOut: () => Promise<void> }) {
   const { t } = local
   const params = useParams()
@@ -212,6 +240,11 @@ export function AccountPanel({ email, local, onSignOut }: { email: string; local
   const preferences = useQuery({
     queryKey: preferenceKey,
     queryFn: ({ signal }) => fetchJson<DealPreferences>('/api/account/deal-alerts', signal),
+  })
+  const mailSettingsKey = ['mail-preferences', email]
+  const mailSettings = useQuery({
+    queryKey: mailSettingsKey,
+    queryFn: ({ signal }) => fetchJson<MailPreferences>('/api/account/mail-preferences', signal),
   })
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['saved-searches', email] })
   const change = async (action: () => Promise<unknown>, success?: Message) => {
@@ -247,6 +280,10 @@ export function AccountPanel({ email, local, onSignOut }: { email: string; local
     {preferences.isPending && <p role="status">{t('loading')}</p>}
     {preferences.isError && <p role="alert">{t('account_error')} <button className="text-button"
       onClick={() => void preferences.refetch()}>{t('retry')}</button></p>}
+    {mailSettings.data && <FavoriteMailSettings value={mailSettings.data} local={local}
+      onSave={value => queryClient.setQueryData(mailSettingsKey, value)} />}
+    {mailSettings.isError && <p role="alert">{t('account_error')} <button className="text-button"
+      onClick={() => void mailSettings.refetch()}>{t('retry')}</button></p>}
     <h2>{t('savedSearches')}</h2>
     {draft && <Editor key={mode} value={draft} facets={facets.data} local={local}
       onClose={() => navigate({ account: 'list' })} onSave={async value => {
@@ -264,7 +301,8 @@ export function AccountPanel({ email, local, onSignOut }: { email: string; local
         if (value) feed.set(key, value)
       }
       return <li key={search.id}>
-        <div><h2>{search.name}</h2><p>{[search.q, search.paused ? t('paused') : ''].filter(Boolean).join(' · ')}</p></div>
+        <div><h2>{search.name}</h2><p>{[search.q, t(search.delivery === 'digest' ? 'digestDelivery' : 'instantDelivery'),
+          search.paused ? t('paused') : ''].filter(Boolean).join(' · ')}</p></div>
         <div className="account-actions">
           <a className="text-button" href={`/?${feed}`}>{t('viewMatches')}</a>
           <button className="text-button" onClick={() => navigate({ account: String(search.id) })}>{t('editSearch')}</button>

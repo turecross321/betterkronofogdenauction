@@ -28,6 +28,14 @@ Under **Account**, opt into **Under-value alerts** to get one email per qualifyi
 
 Automatic estimates use the auctioneer’s starting price, strict comparisons with confirmed local sales, and Auctionet for selected categories. Set both `TRADERA_APP_ID` and `TRADERA_APP_KEY` in your private Worker environment to enable optional Tradera suggestions. These are stored only as part of the current estimate for active lots. A manual scheduled tick with `--no-sync` processes local valuations and mail using the configured mailer. [Offline valuation survey](docs/valuation-survey.md)
 
+## Favourites, digest and planning
+
+Sign in to star lots and set a private maximum bid. Under **Account**, set how long before closing to receive a reminder. The default is 120 minutes. An actual bid above your maximum sends a separate reminder, which can re-arm when you raise the maximum and a bid crosses it again. The shared mail budget reserves attempts for favourite reminders.
+
+Enable the daily digest under **Account** and select **Daily digest** on any saved searches you want to include. From 08:00 Stockholm time, it combines new matches, favourites closing within 24 hours and the strongest medium- or high-confidence deals. An empty digest sends no email. The digest shows up to 24 new matches and five deals. Additional unsent matches can roll into another morning.
+
+Use **Map** to choose a home point, then sort by nearest pickup or set a maximum straight-line distance in the feed filters. The point is stored in your browser. The map uses OpenStreetMap tiles and the scheduled job caches pickup geocodes from Nominatim. Favourites with a dated pickup are grouped by place and day with current bid totals. The lot detail offers calendar downloads for usable dates and lists confirmed comparable sales when available.
+
 ## Gmail and cloud configuration
 
 1. Use a dedicated Gmail account. Enable 2-Step Verification in its Google Account security settings, then create an App Password for the auction browser.

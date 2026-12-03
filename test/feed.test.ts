@@ -5,7 +5,8 @@ import type { FeedPage } from '../src/shared/feed'
 import worker from '../src/worker'
 import { bindDatabase } from './database'
 
-const migrations = ['0001_init', '0002_ended_auctions', '0003_feed', '0004_item_outcome', '0006_accounts_alerts', '0007_valuation']
+const migrations = ['0001_init', '0002_ended_auctions', '0003_feed', '0004_item_outcome', '0006_accounts_alerts', '0007_valuation',
+  '0008_favorites_digest_places']
   .map(name => readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'))
 const thumbnail = 'https://pic09.auction2000.online/aukpic/kfm/round/4_1_thumb.jpg'
 let sqlite: DatabaseSync

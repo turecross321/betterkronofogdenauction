@@ -1,13 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AccountPanel, accountRequest, Login } from './Account'
+import { AccountPanel, Login } from './Account'
 import { Feed } from './Feed'
+import { BrowseNav } from './BrowseNav'
+import { FavoritesPage } from './Favorites'
+import { LotCard, LotDialog } from './ItemView'
 import { locale, type Language } from './i18n'
-import { fetchJson, navigate, useParams } from './navigation'
+import { accountRequest, fetchJson, navigate, useParams } from './navigation'
 
 interface Session { browseOpen: boolean; account: { email: string; language: Language } | null }
 const colours = '(prefers-color-scheme: dark)'
 const sessionKey = ['session']
+const MapPage = lazy(() => import('./MapPage'))
 const fragmentToken = () => new URLSearchParams(location.hash.slice(1)).get('login')
 
 export function App() {
@@ -64,7 +68,9 @@ export function App() {
     } catch { setPreferenceError(true) }
   }
   const accountPage = params.has('account')
-  const signInPage = Boolean(token || params.has('login') || (!account && (accountPage || !session.data?.browseOpen)))
+  const view = params.get('view')
+  const detail = params.get('item')
+  const signInPage = Boolean(token || params.has('login') || (!account && (view === 'favorites' || accountPage || !session.data?.browseOpen)))
   const header = <header className="site-header">
     <div className="brand"><div className="brand-icon" aria-hidden="true"><i /><i /><i /></div>{t('brand')}</div>
     <div className="preferences">
@@ -79,6 +85,16 @@ export function App() {
     </div>
   </header>
   const pageHeader = <>{header}{preferenceError && <p className="account-error" role="alert">{t('account_error')}</p>}</>
+  if (session.data && !signInPage && !accountPage && (view === 'favorites' || view === 'map')) return <>
+    <main className="container">
+      {pageHeader}
+      <BrowseNav local={local} />
+      {view === 'map' ? <Suspense fallback={<p role="status">{t('loading')}</p>}><MapPage local={local} /></Suspense>
+        : account && <FavoritesPage local={local} account={account.email}
+          renderCard={item => <LotCard item={item} locale={local} account={account.email} isNew={false} />} />}
+    </main>
+    {detail && <LotDialog key={detail} id={detail} locale={local} language={language} account={account?.email} />}
+  </>
   if (session.data && !signInPage && !accountPage) return <Feed language={language} local={local} header={pageHeader} account={account?.email} />
   return <main className="container">
     {pageHeader}
@@ -93,7 +109,7 @@ export function App() {
         await accountRequest('auth/logout', 'POST')
         queries.setQueryData<Session>(sessionKey, current => current && { ...current, account: null })
         queries.removeQueries({ predicate: query => query.queryKey[0] !== sessionKey[0] })
-        navigate({ account: null, login: null }, true)
+        navigate({ account: null, login: null, view: null }, true)
       }} />}
   </main>
 }

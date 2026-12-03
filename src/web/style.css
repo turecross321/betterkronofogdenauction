@@ -51,6 +51,38 @@
 }
 
 body { margin: 0; min-width: 280px; }
+
+.lot > .favorite-star { position: absolute; top: 8px; right: 8px; }
+.favorite-star { min-width: 44px; min-height: 44px; border: 1px solid var(--line); background: var(--panel); color: var(--accent); }
+.favorite-star[aria-pressed='true'] { background: var(--accent-soft); }
+.favorite-error { max-width: 12rem; margin-top: 3px; padding: 4px 8px; background: var(--panel); color: var(--unsold); }
+.favorite-price, .calendar-links, .map-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.favorite-price { margin-block: 10px; }
+.favorite-price .field { max-width: 100%; }
+.favorite-price input { max-width: 9rem; }
+.favorite-price .text-button { min-height: 41px; }
+.distance { color: var(--muted); font-size: .86rem; }
+.favorite-grid, .trip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.favorite-section, .trip-section, #map-places { margin-block: 20px; }
+.favorite-section h2, .trip-section h2, #map-places h2 { font-size: 1.15rem; font-weight: 700; margin-bottom: 8px; }
+.trip, .map-place { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow-wrap: anywhere; }
+.trip h3 { font-weight: 650; }
+.trip a, .map-place a { text-decoration: underline; text-underline-offset: .22em; color: var(--accent); }
+.trip ul, .map-place ul, .similar-sales { display: grid; gap: 4px; margin-top: 8px; }
+.similar-sales li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; padding-block: 4px; }
+.similar-sales span { color: var(--muted); }
+.planning-title { font-weight: 750; font-size: clamp(1.65rem, 3vw, 2.2rem); margin-block: 8px 14px; }
+.map-controls { margin-bottom: 6px; }
+.auction-map { height: min(56vh, 500px); min-height: 270px; margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; isolation: isolate; background: var(--image); }
+.auction-map.choosing { cursor: crosshair; }
+.auction-map .pickup-marker { display: grid; place-items: center; border: 2px solid var(--panel); border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 750; }
+.auction-map .home-marker { stroke: var(--panel); fill: var(--accent); fill-opacity: .95; }
+.auction-map .leaflet-control-attribution { background: var(--panel); color: var(--ink); }
+.auction-map .leaflet-control-attribution a { color: var(--accent); }
+.auction-map .leaflet-bar a { background: var(--panel); color: var(--ink); border-color: var(--line); }
+[data-theme='dark'] .auction-map .leaflet-tile-pane { filter: brightness(.68) saturate(.72); }
+.map-place { margin-top: 6px; }
+.map-place summary { cursor: pointer; }
 button, select { cursor: pointer; }
 button, select, input { color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

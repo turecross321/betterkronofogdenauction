@@ -31,16 +31,19 @@ function form(body: Record<string, unknown> | null): SearchForm {
     warning: [...new Set(warning)],
     status: choice(statuses, field('status', 10), 'active'),
     sort: body?.sort === null ? null : choice(sorts, field('sort', 20), 'ending'),
+    delivery: choice(['instant', 'digest'] as const, body?.delivery === undefined ? null : field('delivery', 10), 'instant'),
   }
   if (!search.name) throw new InvalidQuery()
   filters(searchParams(search), 'active')
   return search
 }
 
-interface SearchRow { id: number; name: string; query: string; paused: number }
-const columns = 'id, name, query, paused'
-const searchView = (row: SearchRow): SavedSearch => ({ ...decodeSearch(row.query, row.name), id: row.id, paused: Boolean(row.paused) })
-const encode = ({ name: _name, ...search }: SearchForm) => JSON.stringify(search)
+interface SearchRow { id: number; name: string; query: string; paused: number; delivery: SearchForm['delivery'] }
+const columns = 'id, name, query, paused, delivery'
+const searchView = (row: SearchRow): SavedSearch => ({
+  ...decodeSearch(row.query, row.name), id: row.id, paused: Boolean(row.paused), delivery: row.delivery,
+})
+const encode = ({ name: _name, delivery: _delivery, ...search }: SearchForm) => JSON.stringify(search)
 const searchId = (id: string) => /^\d{1,15}$/.test(id) ? Number(id) : 0
 
 export const searchesApi = new Hono<App>()
@@ -64,10 +67,10 @@ searchesApi.post('/searches', async c => {
     db.prepare(`UPDATE saved_search_ids SET last_id = last_id + 1 WHERE id = 1
       AND (SELECT COUNT(*) FROM saved_searches WHERE user_id = ?) < 12 RETURNING last_id`).bind(user),
     db.prepare(`INSERT INTO saved_searches (id, user_id, name, query, delivery, created_at, start_event, scan_event)
-      SELECT last_id, ?1, ?2, ?3, 'instant', ?4, event, event FROM saved_search_ids CROSS JOIN alert_state
+      SELECT last_id, ?1, ?2, ?3, ?5, ?4, event, event FROM saved_search_ids CROSS JOIN alert_state
       WHERE NOT EXISTS (SELECT 1 FROM saved_searches WHERE id = last_id)
         AND (SELECT COUNT(*) FROM saved_searches WHERE user_id = ?1) < 12
-      RETURNING ${columns}`).bind(user, search.name, encode(search), Date.now()),
+      RETURNING ${columns}`).bind(user, search.name, encode(search), Date.now(), search.delivery),
   ])
   if (!reservation.results.length || !created.results[0]) return c.json({ error: 'search_limit' }, 409)
   return c.json(searchView(created.results[0]), 201)
@@ -81,10 +84,12 @@ searchesApi.put('/searches/:id', async c => {
   const query = encode(search)
   const [, updated] = await db.batch<SearchRow>([
     db.prepare(`DELETE FROM alert_outbox WHERE search_id IN
-      (SELECT id FROM saved_searches WHERE id = ? AND user_id = ? AND query != ?)`).bind(id, user, query),
-    db.prepare(`UPDATE saved_searches SET name = ?1, query = ?2,
-      revision = revision + (query != ?2), scan_event = CASE WHEN query != ?2 THEN start_event ELSE scan_event END
-      WHERE id = ?3 AND user_id = ?4 RETURNING ${columns}`).bind(search.name, query, id, user),
+      (SELECT id FROM saved_searches WHERE id = ? AND user_id = ? AND (query != ? OR delivery != ?))`)
+      .bind(id, user, query, search.delivery),
+    db.prepare(`UPDATE saved_searches SET name = ?1, query = ?2, delivery = ?5,
+      revision = revision + (query != ?2 OR delivery != ?5),
+      scan_event = CASE WHEN query != ?2 OR delivery != ?5 THEN start_event ELSE scan_event END
+      WHERE id = ?3 AND user_id = ?4 RETURNING ${columns}`).bind(search.name, query, id, user, search.delivery),
   ])
   return updated.results[0] ? c.json(searchView(updated.results[0])) : c.notFound()
 })

@@ -12,6 +12,7 @@ export interface SearchForm {
   warning: WarningTag[]
   status: FeedStatus
   sort: FeedSort | null
+  delivery: 'instant' | 'digest'
 }
 
 export interface SavedSearch extends SearchForm {
@@ -42,5 +43,6 @@ export function searchFromParams(params: URLSearchParams): SearchForm {
     shipping: params.get('shipping') === '1', warning: warningTags.filter(tag => params.getAll('warning').includes(tag)),
     status: statuses.find(value => value === params.get('status')) ?? 'active',
     sort: sorts.find(value => value === params.get('sort')) ?? null,
+    delivery: 'instant',
   }
 }

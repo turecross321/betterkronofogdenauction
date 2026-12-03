@@ -35,7 +35,7 @@ beforeEach(() => {
     INSERT INTO auctions(id) VALUES ('round'), ('a'), ('b'), ('c');
     INSERT INTO categories(id, name, parent_id) VALUES ('036', 'Telefoner & Tillbehör', NULL),
       ('1395582', 'Telefoner', '036'), ('02', 'Accessoarer & Klockor', NULL), ('1395597', 'Klockor', '02');
-    INSERT INTO users VALUES (1, 'reader@example.test', 'en', 0), (2, 'other@example.test', 'sv', 0);
+    INSERT INTO users(id, email, language, created_at) VALUES (1, 'reader@example.test', 'en', 0), (2, 'other@example.test', 'sv', 0);
   `)
   env = { DB: bindDatabase(sqlite), LOCAL_SYNC: '1' }
   now = Date.now()

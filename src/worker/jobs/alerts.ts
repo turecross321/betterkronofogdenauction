@@ -11,7 +11,7 @@ const searchBatch = 3
 const eventBatch = 100
 const deliveryBatch = 40
 const maxRecipients = 2
-const notificationKey = (search: string, item: string) => `'search:' || ${search} || ':' || ${item}`
+export const searchNotification = (search: string, item: string) => `'search:' || ${search} || ':' || ${item}`
 const activeItem = "i.title IS NOT NULL AND i.lot_number IS NOT NULL AND (i.ends_at IS NULL OR i.ends_at > ?)"
 
 interface Search {
@@ -22,25 +22,31 @@ interface Search {
   start_event: number
   scan_event: number
   revision: number
+  delivery: 'instant' | 'digest'
 }
 
-function alertFilter(query: string, name: string) {
+export function alertFilter(query: string, name: string, digest = false) {
   const search = decodeSearch(query, name)
-  const filter = filters(searchParams(search), 'active', true)
+  const filter = filters(searchParams(search), digest ? 'all' : 'active', true)
   // An exclusion cannot be checked until the description has been fetched.
   const details = search.exclude ? ' AND (i.description IS NOT NULL OR i.detailed_at IS NOT NULL)' : ''
-  return { where: `${activeItem} AND ${filter.where}${details}`, values: filter.values }
+  const eligible = digest ? 'i.title IS NOT NULL AND i.lot_number IS NOT NULL' : activeItem
+  return { where: `${eligible} AND ${filter.where}${details}`, values: filter.values }
 }
 
 async function scan(db: D1Database, watermark: number, now: number) {
   const { results: searches } = await db.prepare(`
-    SELECT id, user_id, name, query, start_event, scan_event, revision
-    FROM saved_searches WHERE paused = 0 AND delivery = 'instant' AND scan_event < ?
-    ORDER BY scanned_at, id LIMIT ${searchBatch}
+    SELECT s.id, s.user_id, s.name, s.query, s.delivery, s.scan_event, s.revision,
+      CASE WHEN s.delivery = 'digest' THEN MAX(s.start_event, u.digest_start_event) ELSE s.start_event END AS start_event
+    FROM saved_searches s JOIN users u ON u.id = s.user_id
+    WHERE s.paused = 0 AND s.scan_event < ?
+      AND (s.delivery = 'instant' OR u.digest_enabled = 1)
+    ORDER BY s.scanned_at, s.id LIMIT ${searchBatch}
   `).bind(watermark).all<Search>()
   if (!searches.length) return
   const slices = await db.batch<{ event: number; item_id: number; matched: number }>(searches.map(search => {
-    const filter = alertFilter(search.query, search.name)
+    const digest = search.delivery === 'digest'
+    const filter = alertFilter(search.query, search.name, digest)
     return db.prepare(`
       WITH slice AS MATERIALIZED (
         SELECT event, item_id, first_event FROM alert_items WHERE event > ? AND event <= ?
@@ -48,7 +54,7 @@ async function scan(db: D1Database, watermark: number, now: number) {
       )
       SELECT event, item_id, CASE WHEN first_event > ? AND ${filter.where} THEN 1 ELSE 0 END AS matched
       FROM slice JOIN items i ON i.id = slice.item_id ORDER BY event
-    `).bind(search.scan_event, watermark, search.start_event, now, ...filter.values)
+    `).bind(Math.max(search.scan_event, search.start_event), watermark, search.start_event, ...(digest ? [] : [now]), ...filter.values)
   }))
   await db.batch(searches.flatMap((search, index) => {
     const rows = slices[index].results
@@ -61,7 +67,9 @@ async function scan(db: D1Database, watermark: number, now: number) {
         INSERT OR IGNORE INTO alert_outbox (search_id, item_id, due_at)
         SELECT s.id, j.value, ? FROM saved_searches s CROSS JOIN json_each(?) j
         WHERE ${guard} AND NOT EXISTS (
-          SELECT 1 FROM sent_notifications WHERE user_id = s.user_id AND notification_key = ${notificationKey('s.id', 'j.value')}
+          SELECT 1 FROM sent_notifications WHERE user_id = s.user_id
+            AND (notification_key = ${searchNotification('s.id', 'j.value')}
+              OR (s.delivery = 'digest' AND notification_key = 'digest:match:' || j.value))
         )
       `).bind(now, JSON.stringify(hits), ...identity)] : []),
       db.prepare(`UPDATE saved_searches AS s SET scan_event = ?, scanned_at = ? WHERE ${guard}`)
@@ -103,7 +111,7 @@ async function recheck(db: D1Database, due: Due[], now: number): Promise<Match[]
       return db.prepare(`
         SELECT i.id AS item_id, i.title, i.ends_at, i.auction_id, i.lot_number, ${currentPrice} AS price
         FROM json_each(?) ids JOIN items i ON i.id = ids.value
-        WHERE EXISTS (SELECT 1 FROM saved_searches WHERE id = ? AND revision = ? AND paused = 0)
+        WHERE EXISTS (SELECT 1 FROM saved_searches WHERE id = ? AND revision = ? AND paused = 0 AND delivery = 'instant')
         AND ${filter.where}
       `).bind(JSON.stringify(rows.map(row => row.item_id)), search_id, revision, now, ...filter.values)
     }),
@@ -181,7 +189,7 @@ async function deliver(db: D1Database, origin: string, mailer: Mailer, due: Due[
   // Keep the sent marker even if the search was edited while SMTP was in flight.
   await db.batch([
     db.prepare(`INSERT OR IGNORE INTO sent_notifications
-      SELECT ?, ${notificationKey("json_extract(value, '$[0]')", "json_extract(value, '$[1]')")}, ? FROM json_each(?)`)
+      SELECT ?, ${searchNotification("json_extract(value, '$[0]')", "json_extract(value, '$[1]')")}, ? FROM json_each(?)`)
       .bind(user, now, keys),
     db.prepare(`DELETE FROM alert_outbox WHERE (search_id, item_id) IN (
       SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)
@@ -194,7 +202,7 @@ async function sendDue(env: Env, now: number, mailer: Mailer | null) {
   const { results } = await db.prepare(`
     SELECT o.search_id, o.item_id, s.user_id, s.name, s.query, s.revision, u.email, u.language
     FROM alert_outbox o JOIN saved_searches s ON s.id = o.search_id JOIN users u ON u.id = s.user_id
-    WHERE o.due_at <= ? AND s.paused = 0 ORDER BY o.due_at, o.search_id, o.item_id LIMIT ${deliveryBatch}
+    WHERE o.due_at <= ? AND s.paused = 0 AND s.delivery = 'instant' ORDER BY o.due_at, o.search_id, o.item_id LIMIT ${deliveryBatch}
   `).bind(now).all<Due>()
   if (!results.length) return
   const origin = publicOrigin(env)
@@ -214,8 +222,10 @@ export async function runAlerts(env: Env, now = Date.now(), mailer = configuredM
   const lease = crypto.randomUUID()
   const state = await db.prepare(`
     UPDATE alert_state SET lease = ?1, lease_until = ?2 WHERE id = 1 AND lease_until <= ?3 AND (
-      EXISTS (SELECT 1 FROM saved_searches WHERE paused = 0 AND delivery = 'instant' AND scan_event < alert_state.event)
-      OR EXISTS (SELECT 1 FROM alert_outbox o JOIN saved_searches s ON s.id = o.search_id WHERE o.due_at <= ?3 AND s.paused = 0)
+      EXISTS (SELECT 1 FROM saved_searches s JOIN users u ON u.id = s.user_id
+        WHERE s.paused = 0 AND (s.delivery = 'instant' OR u.digest_enabled = 1) AND s.scan_event < alert_state.event)
+      OR EXISTS (SELECT 1 FROM alert_outbox o JOIN saved_searches s ON s.id = o.search_id
+        WHERE o.due_at <= ?3 AND s.paused = 0 AND s.delivery = 'instant')
     ) RETURNING event
   `).bind(lease, now + 90_000, now).first<{ event: number }>()
   if (!state) return

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { FeedDetail } from '../shared/feed'
 import { feePercentage, suggestedMaxBid, type EstimateSummary, type SourceName, type SourceValue } from '../shared/valuation'
-import { accountRequest } from './Account'
+import { accountRequest } from './navigation'
 import type { Locale, Message } from './i18n'
 
 const sourceNames: Record<SourceName, Message> = {

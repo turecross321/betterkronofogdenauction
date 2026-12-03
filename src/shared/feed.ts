@@ -1,5 +1,6 @@
 import type { WarningTag } from './description'
-import type { ItemEvent, ItemOutcome } from './types'
+import type { ItemEvent, ItemOutcome, Point } from './types'
+import type { SimilarSale } from './planning'
 import type { VehicleDetails } from './vehicleDetails'
 import type { Estimate, EstimateSummary } from './valuation'
 
@@ -26,6 +27,8 @@ export interface FeedItem {
   regnr: string | null
   vehicle: VehicleDetails | null
   address: string | null
+  pickupAddress: string | null
+  pickupPoint: Point | null
   warnings: WarningTag[]
   thumbnailUrl: string | null
   estimate?: EstimateSummary | null
@@ -46,6 +49,7 @@ export interface FeedDetail extends FeedItem {
   fees: string | null
   shippingNote: string | null
   shippingOffered: boolean | null
+  similarSales: SimilarSale[]
 }
 
 export interface SearchSummary {

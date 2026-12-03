@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { authApi, session, validOrigin, type App } from './api/auth'
+import { favoriteApi } from './api/favorites'
 import { searchApi } from './api/search'
 import { searchesApi } from './api/searches'
 import { valuationApi } from './api/valuation'
@@ -8,6 +9,10 @@ import { isLocal, isLoopback, type Env } from './environment'
 import { runAlerts } from './jobs/alerts'
 import { crawl } from './jobs/crawl'
 import { runDealAlerts } from './jobs/dealAlerts'
+import { runDigest } from './jobs/digest'
+import { runFavoriteAlerts } from './jobs/favoriteAlerts'
+import { runGeocoding } from './jobs/geocode'
+import { MINUTE } from './jobs/queue'
 import { syncLive } from './jobs/syncLive'
 import { runValuations } from './jobs/valuate'
 import { scrape, type Scrape } from './scraper/fetcher'
@@ -38,6 +43,7 @@ app.use('/api/account/*', bodyLimit({ maxSize: 4096 }))
 
 app.route('/api/auth', authApi)
 app.route('/api/account', searchesApi)
+app.route('/api/account', favoriteApi)
 app.route('/api/account', valuationApi)
 app.route('/api', searchApi)
 
@@ -60,37 +66,54 @@ const pacedScrape: Scrape = async path => {
 }
 
 let localTick: Promise<void> | undefined
-async function tick(env: Env, request: Scrape) {
+const backgroundJobs = ['searches', 'digest', 'crawl', 'valuation', 'geocode', 'deals'] as const
+
+async function tick(env: Env, request: Scrape, scheduledAt: number) {
   const external = !isLocal(env) || env.LOCAL_NO_SCRAPE !== '1'
+  // Keep the live bids and favourite mail on every tick. On the Worker, spread
+  // the other bounded jobs across separate invocations to limit subrequests.
+  const job = isLocal(env) ? null : backgroundJobs[Math.floor(scheduledAt / MINUTE) % backgroundJobs.length]
   if (external) {
     try { await syncLive(env.DB, request) }
     catch (error) { console.error('Live sync failed', error instanceof Error ? error.message : '') }
   }
   try {
-    await runDealAlerts(env)
+    await runFavoriteAlerts(env)
+  } catch (error) {
+    console.error('Favourite alert job failed', error instanceof Error ? error.message : '')
+  }
+  try {
+    if (job === null || job === 'deals') await runDealAlerts(env)
   } catch (error) {
     console.error('Under-value alert job failed', error instanceof Error ? error.message : '')
   }
   try {
-    await runAlerts(env)
+    if (job === null || job === 'digest') await runDigest(env)
+  } catch (error) {
+    console.error('Digest job failed', error instanceof Error ? error.message : '')
+  }
+  try {
+    if (job === null || job === 'searches') await runAlerts(env)
   } catch (error) {
     console.error('Alert job failed', error instanceof Error ? error.message : '')
   }
   try {
-    if (external) await crawl(env.DB, request)
+    if (external && (job === null || job === 'crawl')) await crawl(env.DB, request)
   } finally {
-    await runValuations(env, external)
+    try { if (job === null || job === 'geocode') await runGeocoding(env.DB, external) }
+    catch (error) { console.error('Pickup geocoding job failed', error instanceof Error ? error.message : '') }
+    if (job === null || job === 'valuation') await runValuations(env, external)
   }
 }
 
 export default {
   fetch: app.fetch,
-  scheduled: (_event, env) => scheduled(env),
+  scheduled: (event, env) => scheduled(env, event.scheduledTime),
 } satisfies ExportedHandler<Env>
 
-function scheduled(env: Env) {
-  if (!isLocal(env)) return tick(env, scrape)
-  localTick ??= tick(env, pacedScrape).finally(() => { localTick = undefined })
+function scheduled(env: Env, at = Date.now()) {
+  if (!isLocal(env)) return tick(env, scrape, at)
+  localTick ??= tick(env, pacedScrape, at).finally(() => { localTick = undefined })
   return localTick
 }
 

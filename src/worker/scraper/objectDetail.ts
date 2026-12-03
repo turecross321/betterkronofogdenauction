@@ -1,48 +1,46 @@
 import type { ItemEvent, ItemOutcome } from '../../shared/types'
+import { stockholmDay, stockholmTime } from '../../shared/stockholm.ts'
 import { auctionCode, decodeEntities, imageBase, plainText } from './html.ts'
 
 const months = 'januari februari mars april maj juni juli augusti september oktober november december'.split(' ')
 const weekdays = 'söndagen måndagen tisdagen onsdagen torsdagen fredagen lördagen'.split(' ')
-const stockholm = new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Europe/Stockholm', year: 'numeric', timeZoneName: 'longOffset',
-})
 
 export function inferYear(month: number, day: number, reference: number, weekday?: number): number | null {
-  const year = Number(stockholm.formatToParts(reference).find(part => part.type === 'year')?.value)
+  const year = Number(stockholmDay(reference).slice(0, 4))
   const matches = [year - 1, year, year + 1].map(candidate => new Date(Date.UTC(candidate, month - 1, day)))
-    .filter(date => date.getUTCMonth() === month - 1 && date.getUTCDate() === day)
+    .filter(date => date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+      && Math.abs(+date - reference) <= 183 * 86_400_000 && (weekday === undefined || date.getUTCDay() === weekday))
   const closest = (dates: Date[]) => dates.sort((a, b) => Math.abs(+a - reference) - Math.abs(+b - reference))[0]
-  return (closest(matches.filter(date => date.getUTCDay() === weekday)) ?? closest(matches))?.getUTCFullYear() ?? null
+  return closest(matches)?.getUTCFullYear() ?? null
 }
 
-export function stockholmTime(year: number, month: number, day: number, time: string): number {
-  const [hours, minutes] = time.split(':').map(Number)
-  const utc = Date.UTC(year, month - 1, day, hours, minutes)
-  const offset = (at: number) => {
-    const name = stockholm.formatToParts(at).find(part => part.type === 'timeZoneName')?.value ?? ''
-    const match = /([+−-])(\d\d):(\d\d)/.exec(name)
-    return match ? (match[1] === '+' ? 1 : -1) * (Number(match[2]) * 60 + Number(match[3])) * 60_000 : 0
-  }
-  return utc - offset(utc - offset(utc))
+export function eventAddress(place: string) {
+  return place.split(/\.(?=\s*[A-ZÅÄÖ]|\s*$)/u, 1)[0].trim() || null
 }
 
 export function parseItemEvent(html: string, reference: number): ItemEvent {
-  const text = plainText(html)
-  const match = /(?:([a-zåäö]+)\s+den\s+)?(\d{1,2})\s+([a-zåäö]+)(?:\s+(\d{4}))?\s+mellan\s+([01]\d|2[0-3]):([0-5]\d)\s+och\s+([01]\d|2[0-3]):([0-5]\d)\s+på\s+(.+)/i.exec(text)
-  if (!match) return { text, address: null, startsAt: null, endsAt: null }
+  return parseEventText(plainText(html), reference)
+}
+
+export function parseEventText(text: string, reference: number): ItemEvent {
+  const match = /^Sker\s+(?:([a-zåäö]+)\s+den\s+|den\s+)?(\d{1,2})\s+([a-zåäö]+)(?:\s+(\d{4}))?\s+mellan\s+([01]\d|2[0-3]):([0-5]\d)\s+och\s+([01]\d|2[0-3]):([0-5]\d)\s+på\s+(.+)/i.exec(text)
+  if (!match) {
+    const place = /^Sker på (?!Ingen (?:utlämning|visning)\b)(.+)/i.exec(text)?.[1]
+    return { text, address: place ? eventAddress(place) : null, startsAt: null, endsAt: null }
+  }
   const [, weekday, dayText, monthText, explicitYear, h1, m1, h2, m2, place] = match
   const month = months.indexOf(monthText.toLowerCase()) + 1
   const day = Number(dayText)
-  const year = explicitYear ? Number(explicitYear) : inferYear(month, day, reference, weekdays.indexOf(weekday?.toLowerCase()))
-  const address = place.replace(/\s*\.\s*$/, '').trim()
-  if (!year || !month || new Date(Date.UTC(year, month - 1, day)).getUTCMonth() !== month - 1) {
-    return { text, address, startsAt: null, endsAt: null }
-  }
-  return {
-    text, address,
-    startsAt: stockholmTime(year, month, day, `${h1}:${m1}`),
-    endsAt: stockholmTime(year, month, day, `${h2}:${m2}`),
-  }
+  const weekdayIndex = weekday ? weekdays.indexOf(weekday.toLowerCase()) : undefined
+  const year = explicitYear ? Number(explicitYear) : inferYear(month, day, reference, weekdayIndex)
+  const address = eventAddress(place)
+  const empty = { text, address, startsAt: null, endsAt: null }
+  if (!year || year < 1900 || !month) return empty
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCDate() !== day || (weekdayIndex !== undefined && date.getUTCDay() !== weekdayIndex)) return empty
+  const startsAt = stockholmTime(year, month, day, h1 + ':' + m1)
+  const endsAt = stockholmTime(year, month, day, h2 + ':' + m2)
+  return startsAt !== null && endsAt !== null && endsAt > startsAt ? { text, address, startsAt, endsAt } : empty
 }
 
 export interface ObjectDetail {

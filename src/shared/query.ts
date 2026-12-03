@@ -1,6 +1,12 @@
 import { foldSearchText, isShortTerm, normalizeSearchText } from './searchText'
 import type { ItemQuery, Point, SearchableItem } from './types'
 
+export function validPoint(value: unknown): value is Point {
+  if (!value || typeof value !== 'object' || !('lat' in value) || !('lng' in value)) return false
+  return typeof value.lat === 'number' && Math.abs(value.lat) <= 90
+    && typeof value.lng === 'number' && Math.abs(value.lng) <= 180
+}
+
 export function haversineKm(from: Point, to: Point): number {
   const radians = Math.PI / 180
   const a = Math.sin((to.lat - from.lat) * radians / 2) ** 2
