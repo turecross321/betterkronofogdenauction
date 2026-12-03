@@ -74,7 +74,8 @@ const pacedScrape: Scrape = async path => {
 }
 
 let localTick: Promise<void> | undefined
-const backgroundJobs = ['searches', 'digest', 'crawl', 'valuation', 'geocode', 'deals'] as const
+// Crawling gets three turns in eight, so a new round's lots appear within hours.
+const backgroundJobs = ['crawl', 'searches', 'digest', 'crawl', 'valuation', 'geocode', 'crawl', 'deals'] as const
 
 async function tick(env: Env, request: Scrape, scheduledAt: number) {
   const external = !isLocal(env) || env.LOCAL_NO_SCRAPE !== '1'
