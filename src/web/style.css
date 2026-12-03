@@ -502,7 +502,8 @@ html:has(dialog[open]) { overflow: hidden; }
 .photo-frame { position: relative; }
 .photo-arrows { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding-inline: 4px; pointer-events: none; }
 .lot > .photo-arrows { bottom: auto; aspect-ratio: 1.52; }
-.photo-arrows button { pointer-events: auto; width: 36px; height: 36px; display: grid; place-items: center; padding: 0 0 3px; border: 0; border-radius: 50%; background: #000a; color: #fff; font-size: 1.5rem; line-height: 1; cursor: pointer; }
+.photo-arrows button { pointer-events: auto; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #000a; color: #fff; cursor: pointer; }
+.photo-arrows svg { width: 55%; height: 55%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .photo-arrows button:hover { background: #000d; }
 .photo-count { position: absolute; right: 8px; bottom: 8px; padding: 1px 7px; border-radius: 6px; background: #000a; color: #fff; font-size: .72rem; }
 /* A card picture is too small for a counter beside its badges, so only screen readers get the position. */
@@ -513,3 +514,14 @@ html:has(dialog[open]) { overflow: hidden; }
   .lot > .photo-arrows button { opacity: 0; transition: opacity .15s; }
   .lot:has(.lot-image:hover) > .photo-arrows button, .lot > .photo-arrows:hover button, .lot > .photo-arrows button:focus-visible { opacity: 1; }
 }
+
+button.detail-photo { display: block; width: 100%; padding: 0; border: 0; cursor: zoom-in; }
+button.detail-photo:disabled { cursor: default; }
+.photo-viewer { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #000; color: #fff; overscroll-behavior: contain; }
+.photo-viewer::backdrop { background: #000; }
+.viewer-photo { position: absolute; inset: 0; display: grid; place-items: center; padding: 56px 8px; }
+.viewer-photo img { max-width: 100%; max-height: calc(100dvh - 112px); width: 100%; height: calc(100dvh - 112px); object-fit: contain; }
+.photo-viewer .photo-arrows { padding-inline: 10px; }
+.photo-viewer .photo-arrows button { width: 46px; height: 46px; background: #333c; }
+.photo-viewer .photo-count { right: 50%; bottom: 18px; transform: translateX(50%); font-size: .95rem; }
+.viewer-close { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #333c; color: #fff; font-size: 1.7rem; line-height: 1; cursor: pointer; }

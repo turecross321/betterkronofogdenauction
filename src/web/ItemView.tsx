@@ -98,11 +98,38 @@ function PhotoArrows({ count, index, onChange, locale }: {
   const { t } = locale
   if (count < 2) return null
   return <div className="photo-arrows">
-    {([['previousPhoto', -1, '‹'], ['nextPhoto', 1, '›']] as const).map(([label, step, symbol]) =>
+    {([['previousPhoto', -1, 'M15 5l-7 7 7 7'], ['nextPhoto', 1, 'M9 5l7 7-7 7']] as const).map(([label, step, chevron]) =>
       <button key={label} type="button" className={label} aria-label={t(label)} title={t(label)}
-        onClick={() => onChange((index + step + count) % count)}><span aria-hidden="true">{symbol}</span></button>)}
+        onClick={() => onChange((index + step + count) % count)}>{/* Drawn, not a text character, so it sits exactly in the middle. */}
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={chevron} /></svg></button>)}
     <span className="photo-count">{index + 1}/{count}</span>
   </div>
+}
+
+// A second modal on top of the lot dialog. Escape, the close button or a click beside the picture return to the lot.
+function FullscreenPhoto({ src, fallback, count, index, onChange, onClose, label, locale }: {
+  src: string | null; fallback: string | null; count: number; index: number; label: string
+  onChange: (index: number) => void; onClose: () => void; locale: Locale
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const touch = useRef<number | null>(null)
+  useEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
+  return <dialog ref={dialog} className="photo-viewer" aria-label={label}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose() }}
+    onClick={event => { if (!(event.target instanceof Element) || !event.target.closest('button, img')) onClose() }}
+    onTouchStart={event => { touch.current = event.touches.length === 1 ? event.touches[0].clientX : null }}
+    onTouchEnd={event => {
+      const moved = touch.current === null ? 0 : event.changedTouches[0].clientX - touch.current
+      if (Math.abs(moved) > 50 && count > 1) onChange((index + (moved < 0 ? 1 : -1) + count) % count)
+    }}>
+    <div className="viewer-photo"><Image key={index} src={src} fallback={fallback} eager locale={locale} /></div>
+    <PhotoArrows count={count} index={index} onChange={onChange} locale={locale} />
+    <button className="viewer-close" type="button" aria-label={locale.t('close')} title={locale.t('close')} onClick={onClose}>×</button>
+  </dialog>
 }
 
 export function LotCard({ item, locale, isNew, account }: {
@@ -197,6 +224,7 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
   const { t } = locale
   const distance = distanceLabel(useHomePoint(), item.pickupPoint, locale)
   const [selected, setSelected] = useState(0)
+  const [fullscreen, setFullscreen] = useState(false)
   const [nameDraft, setNameDraft] = useState<string | null>(() => item.vehicle ? readVehicleName(item.id) : null)
   const searchNameHintId = useId()
   const [registryFeedback, setRegistryFeedback] = useState<'plateCopied' | 'plateCopyFailed' | null>(null)
@@ -238,10 +266,15 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
           const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
           if (step && images.length > 1) setSelected((selected + step + images.length) % images.length)
         }}>
-          <div className="detail-photo" role={images.length ? 'img' : undefined} aria-label={images.length ? photo(selected) : undefined}>
+          <button className="detail-photo" type="button" disabled={!images.length && !item.thumbnailUrl}
+            aria-label={[images.length ? photo(selected) : null, t('fullscreen')].filter(Boolean).join(' – ')} title={t('fullscreen')}
+            onClick={() => setFullscreen(true)}>
             <Image src={images[selected] ?? item.thumbnailUrl} fallback={item.thumbnailUrl} eager locale={locale} />
-          </div>
+          </button>
           <PhotoArrows count={images.length} index={selected} onChange={setSelected} locale={locale} />
+          {fullscreen && <FullscreenPhoto src={images[selected] ?? item.thumbnailUrl} fallback={item.thumbnailUrl}
+            count={images.length} index={selected} onChange={setSelected} onClose={() => setFullscreen(false)}
+            label={itemTitle(item, locale)} locale={locale} />}
         </div>
         {images.length > 1 && <div className="photo-strip">
           {images.map((src, index) => <button key={src} type="button" aria-label={photo(index)} aria-pressed={index === selected}
