@@ -64,7 +64,7 @@ export async function runGeocoding(db: D1Database, external: boolean, now = Date
   try {
     const response = await request(url, {
       headers: { 'User-Agent': 'BetterKronofogdenAuction/1.0 (Swedish auction pickup map)' },
-      redirect: 'error', signal: AbortSignal.timeout(8_000),
+      redirect: 'manual', signal: AbortSignal.timeout(8_000), // Workers reject 'error'.
     })
     if (!response.ok) {
       backoff = retryDelay(response.headers.get('Retry-After'), now)
