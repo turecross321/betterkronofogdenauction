@@ -1,0 +1,127 @@
+import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import type { FeedPage } from '../src/shared/feed'
+import worker from '../src/worker'
+import { bindDatabase } from './database'
+
+const migrations = ['0001_init', '0002_ended_auctions', '0003_feed']
+  .map(name => readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'))
+const thumbnail = 'https://pic09.auction2000.online/aukpic/kfm/round/4_1_thumb.jpg'
+let sqlite: DatabaseSync
+let db: D1Database
+
+beforeEach(() => {
+  sqlite = new DatabaseSync(':memory:')
+  migrations.slice(0, 2).forEach(sql => sqlite.exec(sql))
+  db = bindDatabase(sqlite)
+  sqlite.exec(`
+    INSERT INTO auctions(id) VALUES ('round');
+    INSERT INTO counties VALUES ('AB','Stockholm'), ('BD','Norrbotten');
+    INSERT INTO locations(id,address,county) VALUES (1,'Stockholm','AB'), (2,'Luleå','BD');
+    INSERT INTO categories VALUES ('01','Electronics',NULL), ('010','Consoles','01'), ('02','Furniture',NULL);
+    INSERT INTO items(id, auction_id, lot_number, status, first_seen, ends_at, title, description,
+      bid, start_price, final_price, category_id, leaf_category_id, location_id, shipping_offered, warning_tags) VALUES
+      (1,'round',1,'active',100,500,'PS5','Svart handkontroll',500,750,NULL,'01','010',1,1,'["untested"]'),
+      (2,'round',2,'active',100,500,'TV 50','ÅTERBRUK',0,300,NULL,'01','01',2,0,'["defects"]'),
+      (3,'round',3,'closed',90,110,'Spelkonsol PlayStation5','tv-kabel',NULL,NULL,150,'01','010',1,1,'["defects","untested"]'),
+      (4,'round',4,'closed',90,NULL,'PlayStation 5','<img src=x onerror=alert(1)>',250,NULL,NULL,'01','010',1,1,'["untested"]'),
+      (5,'round',5,'closed',110,120,'PlayStation','Reservdelar',NULL,NULL,NULL,'01','010',2,NULL,'[]'),
+      (6,'round',6,'closed',110,120,'Stol','Trä',NULL,NULL,90,'02','02',2,NULL,'[]'),
+      (7,'round',7,'hidden',110,500,'PS5','Dold',NULL,NULL,NULL,'01','010',2,1,'[]'),
+      (8,'round',8,'pending',110,500,'PS5','Väntar',NULL,NULL,NULL,'01','010',2,1,'[]'),
+      (9,'round',9,'active',110,NULL,'Soffbord',NULL,0,NULL,NULL,'02','02',2,NULL,'[]');
+    INSERT INTO results (item_id, auction_id, final_price, closed_at) VALUES (4,'round',250,105), (3,'round',999,110);
+    INSERT INTO thumbnails VALUES (3,'image/jpeg',X'FFD8FFD9');
+    UPDATE items SET thumbnail_url = '${thumbnail}', regnr='ABC12D', viewing='{"text":"Onsdag"}',
+      pickup='{"text":"Fredag"}' WHERE id=4;
+    UPDATE items SET thumbnail_url = 'https://pic09.auction2000.online.evil.test/image.jpg' WHERE id=5;
+    INSERT INTO item_images(item_id,position,url) VALUES (4,1,'${thumbnail}'), (4,2,'javascript:alert(1)');
+  `)
+  sqlite.exec(migrations[2])
+})
+afterEach(() => sqlite.close())
+
+const request = (path: string, method = 'GET') => worker.fetch(new Request(`https://worker.test${path}`, { method }), { DB: db }, {} as ExecutionContext)
+const search = async (filters: Record<string, string> = {}) => {
+  const response = await request(`/api/items?${new URLSearchParams(filters)}`)
+  expect(response.status).toBe(200)
+  return await response.json() as FeedPage
+}
+const ids = (page: FeedPage) => page.items.map(item => item.id)
+
+it('matches aliases, partial words and short terms across title and description', async () => {
+  for (const q of ['PS5', 'playstation5', 'PLAYSTATION   5']) {
+    expect(new Set(ids(await search({ status: 'all', q })))).toEqual(new Set([1, 3, 4]))
+  }
+  expect(ids(await search({ q: 'svart PS5' }))).toEqual([1])
+  expect(ids(await search({ status: 'ended', q: 'tv konsol' }))).toEqual([3])
+  expect(ids(await search({ q: '5' }))).toEqual([1, 2])
+  expect(ids(await search({ q: 'tv' }))).toEqual([2])
+  expect(ids(await search({ q: 'åt' }))).toEqual([2])
+  expect(ids(await search({ q: '" OR *' }))).toEqual([])
+  expect(ids(await search({ q: '%' }))).toEqual([])
+})
+
+it('summarizes archived prices and live result snapshots while counting unknown sales', async () => {
+  const page = await search({ status: 'all', q: 'playstation', summary: '1' })
+  expect(page.summary).toEqual({ count: 4, pricedCount: 2, min: 150, median: 200, max: 250 })
+  expect(page.items.find(item => item.id === 4)).toMatchObject({ finalPrice: 250, endedAt: 105 })
+  expect(page.items.find(item => item.id === 5)).toMatchObject({ finalPrice: null, endedAt: 120 })
+  expect((await search({ status: 'ended', summary: '1' })).summary)
+    .toEqual({ count: 4, pricedCount: 3, min: 90, median: 150, max: 250 })
+  expect((await search({ q: 'unmatched', summary: '1' })).summary)
+    .toEqual({ count: 0, pricedCount: 0, min: null, median: null, max: null })
+})
+
+it('combines facets, price, shipping, and multiple warnings', async () => {
+  const filters = 'status=all&category=01&county=AB&maxPrice=200&shipping=1&warning=defects&warning=untested'
+  expect(ids(await (await request(`/api/items?${filters}`)).json() as FeedPage)).toEqual([3])
+  expect(ids(await search({ category: '010', maxPrice: '500' }))).toEqual([1])
+  expect(ids(await search({ maxPrice: '300' }))).toEqual([2])
+  const response = await request('/api/facets?status=ended')
+  expect(await response.json()).toEqual({
+    categories: [{ id: '010', name: 'Consoles', count: 3 }, { id: '01', name: 'Electronics', count: 3 }, { id: '02', name: 'Furniture', count: 1 }],
+    counties: [{ id: 'BD', name: 'Norrbotten', count: 2 }, { id: 'AB', name: 'Stockholm', count: 2 }],
+  })
+})
+
+it('uses a stable keyset across ties and unknown values in each sort', async () => {
+  const ordered = {
+    ending: [1, 2, 5, 6, 3, 4, 9], newest: [9, 6, 5, 2, 1, 4, 3],
+    'price-asc': [6, 3, 4, 2, 1, 5, 9], 'price-desc': [1, 2, 4, 3, 6, 9, 5],
+    bid: [1, 4, 9, 2, 6, 5, 3], 'recently-ended': [6, 5, 3, 4, 9, 2, 1],
+  }
+  for (const [sort, expected] of Object.entries(ordered)) {
+    const collected: number[] = []
+    let cursor: string | null = null
+    for (let page = 0; page < 4; page++) {
+      const current = await search({ status: 'all', sort, limit: '2', ...(cursor ? { cursor } : {}) })
+      collected.push(...ids(current))
+      cursor = current.nextCursor
+    }
+    expect(cursor).toBeNull()
+    expect(collected, sort).toEqual(expected)
+  }
+  expect((await request('/api/items?cursor=invalid')).status).toBe(400)
+  expect((await request('/api/items?sort=bogus')).status).toBe(400)
+  expect((await request('/api/items?maxPrice=-5')).status).toBe(400)
+})
+
+it('serves stored thumbnails, allows only the expected remote image host, and returns item detail', async () => {
+  const stored = await request('/api/items/3/thumbnail')
+  expect(stored.headers.get('Content-Type')).toBe('image/jpeg')
+  expect([...new Uint8Array(await stored.arrayBuffer())]).toEqual([255, 216, 255, 217])
+  const remote = await request('/api/items/4/thumbnail')
+  expect(remote.status).toBe(302)
+  expect(remote.headers.get('Location')).toBe(thumbnail)
+  expect((await request('/api/items/5/thumbnail')).status).toBe(404)
+  expect((await request('/api/items/7')).status).toBe(404)
+  expect((await request('/cdn-cgi/handler/scheduled', 'POST')).status).toBe(404)
+  const detail = await request('/api/items/4')
+  expect(await detail.json()).toMatchObject({
+    description: '<img src=x onerror=alert(1)>', images: [thumbnail], thumbnailUrl: '/api/items/4/thumbnail',
+    url: 'https://auktion.kronofogden.se/auk/w.object?inC=KFM&inA=round&inO=4', regnr: 'ABC12D',
+    viewing: { text: 'Onsdag' }, pickup: { text: 'Fredag' }, warnings: ['untested'],
+  })
+})

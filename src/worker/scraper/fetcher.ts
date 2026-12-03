@@ -1,5 +1,6 @@
-export const ORIGIN = 'https://auktion.kronofogden.se'
-export const IMAGE_ORIGIN = 'https://pic09.auction2000.online'
+import { AUCTION_ORIGIN as ORIGIN, IMAGE_ORIGIN } from '../../shared/links.ts'
+
+export { ORIGIN, IMAGE_ORIGIN }
 
 export interface ScrapedResponse {
   text: string

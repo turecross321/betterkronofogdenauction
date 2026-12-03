@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import worker from '../src/worker'
 import { crawl } from '../src/worker/jobs/crawl'
@@ -7,42 +7,12 @@ import { MINUTE } from '../src/worker/jobs/queue'
 import { syncLive } from '../src/worker/jobs/syncLive'
 import type { Scrape } from '../src/worker/scraper/fetcher'
 import { fixture } from './fixtures'
+import { bindDatabase } from './database'
 
 const migration = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8')
 const endedMigration = readFileSync(new URL('../migrations/0002_ended_auctions.sql', import.meta.url), 'utf8')
 const live = fixture('live-data.ajax')
 const script = fixture('live.js')
-
-// Run the actual job SQL against SQLite without starting a server or using the network.
-function bindDatabase(sqlite: DatabaseSync): D1Database {
-  function prepare(sql: string, values: SQLInputValue[] = []) {
-    const all = async () => ({ results: sqlite.prepare(sql).all(...values) })
-    return {
-      bind: (...params: SQLInputValue[]) => prepare(sql, params),
-      all,
-      async first(column?: string) {
-        const row = sqlite.prepare(sql).get(...values)
-        return column ? row?.[column] ?? null : row ?? null
-      },
-      async run() { return sqlite.prepare(sql).run(...values) },
-    }
-  }
-  return {
-    prepare,
-    async batch(statements: ReturnType<typeof prepare>[]) {
-      sqlite.exec('BEGIN')
-      try {
-        const results = []
-        for (const statement of statements) results.push(await statement.all())
-        sqlite.exec('COMMIT')
-        return results
-      } catch (error) {
-        sqlite.exec('ROLLBACK')
-        throw error
-      }
-    },
-  } as unknown as D1Database
-}
 
 let sqlite: DatabaseSync
 let db: D1Database
@@ -146,10 +116,10 @@ it('queues and crawls one job per tick and preserves records on a partial object
   expect(requests[4]).toBe('/auk/w.object?inC=KFM&inA=20261109_1028&inO=1')
   expect(item(116982)).toMatchObject({ category_id: '010', leaf_category_id: '1395585', shipping_offered: 0 })
   expect(item(117156)).toMatchObject({ category_id: '02' })
-  const response = await worker.fetch(new Request('https://worker.test/api/items'), { DB: db }, {} as ExecutionContext)
-  const items = await response.json() as { id: number }[]
-  expect(items).toHaveLength(365)
-  expect(items.find(entry => entry.id === 116982)).toMatchObject({
+  const response = await worker.fetch(new Request('https://worker.test/api/items?summary=1'), { DB: db }, {} as ExecutionContext)
+  expect(await response.json()).toMatchObject({ summary: { count: 365 }, nextCursor: expect.any(String) })
+  const detail = await worker.fetch(new Request('https://worker.test/api/items/116982'), { DB: db }, {} as ExecutionContext)
+  expect(await detail.json()).toMatchObject({
     categoryIds: ['010', '1395585'], location: { county: 'BD' }, shippingOffered: false,
     url: 'https://auktion.kronofogden.se/auk/w.object?inC=KFM&inA=20261109_1028&inO=1',
     images: Array.from({ length: 9 }, (_, i) => expect.stringContaining(`116982_${i + 1}.jpg`)),

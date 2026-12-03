@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "local": "node scripts/local.mjs",
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

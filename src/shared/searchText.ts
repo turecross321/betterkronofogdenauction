@@ -18,3 +18,9 @@ export function ftsSearchPhrase(text: string): string {
   const phrases = playstation5Spellings.map(alias => quote(parts.join(alias)))
   return `(${phrases.join(' OR ')})`
 }
+
+// Keep aliases together while allowing different terms to match across title and description.
+export function searchTerms(text: string): string[] {
+  const phrase = normalizeSearchText(text)
+  return [...new Set(phrase.match(/playstation 5(?![\p{L}\p{N}])|\S+/gu) ?? [])]
+}

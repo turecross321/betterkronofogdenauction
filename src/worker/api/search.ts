@@ -1,0 +1,247 @@
+import { Hono } from 'hono'
+import { defaultSort, sorts, statuses, warningTags, type Facet, type FeedDetail, type FeedItem, type FeedSort, type FeedStatus, type SearchSummary } from '../../shared/feed'
+import { expectedUrl, IMAGE_ORIGIN } from '../../shared/links'
+import { ftsSearchPhrase, searchTerms } from '../../shared/searchText'
+import type { WarningTag } from '../../shared/description'
+import type { ItemEvent } from '../../shared/types'
+import { objectPath, ORIGIN } from '../scraper/fetcher'
+
+const api = new Hono<{ Bindings: { DB: D1Database } }>()
+const cache = { 'Cache-Control': 'private, max-age=30' }
+const visible = "i.status IN ('active', 'closed')"
+const finalPrice = 'COALESCE(i.final_price, r.final_price)'
+const endedAt = 'COALESCE(i.ends_at, r.closed_at)'
+const currentPrice = 'COALESCE(NULLIF(i.bid, 0), i.start_price)'
+const displayPrice = `CASE WHEN i.status = 'closed' THEN ${finalPrice} ELSE ${currentPrice} END`
+const resultsJoin = 'LEFT JOIN results r ON r.item_id = i.id'
+const afterKnown = Number.MAX_SAFE_INTEGER
+const beforeKnown = -afterKnown
+const ending = `COALESCE(i.ends_at, ${afterKnown})`
+const orders = {
+  ending: { key: ending, direction: 'ASC', results: false },
+  newest: { key: 'i.first_seen', direction: 'DESC', results: false },
+  'price-asc': { key: `COALESCE(${displayPrice}, ${afterKnown})`, direction: 'ASC', results: true },
+  'price-desc': { key: `COALESCE(${displayPrice}, ${beforeKnown})`, direction: 'DESC', results: true },
+  bid: { key: `COALESCE(i.bid, ${beforeKnown})`, direction: 'DESC', results: false },
+  'recently-ended': { key: `COALESCE(CASE WHEN i.status = 'closed' THEN i.ends_at END, ${beforeKnown})`, direction: 'DESC', results: false },
+} as const
+
+class InvalidQuery extends Error {}
+
+function choice<T extends string>(options: readonly T[], value: string | null, fallback: T): T {
+  if (value === null) return fallback
+  if (!(options as readonly string[]).includes(value)) throw new InvalidQuery()
+  return value as T
+}
+
+function integer(value: string): number {
+  const parsed = Number(value)
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed)) throw new InvalidQuery()
+  return parsed
+}
+
+function statusFilter(status: FeedStatus): string {
+  if (status === 'all') return visible
+  return `${visible} AND i.status = '${status === 'active' ? 'active' : 'closed'}'`
+}
+
+function filters(params: URLSearchParams, status: FeedStatus) {
+  const clauses = [statusFilter(status)]
+  const values: (string | number)[] = []
+  const query = params.get('q') ?? ''
+  if (query.length > 200) throw new InvalidQuery()
+  const terms = searchTerms(query)
+  if (terms.length > 24) throw new InvalidQuery()
+  const long = terms.filter(term => [...term].length >= 3)
+  if (long.length) {
+    clauses.push('i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)')
+    values.push(long.map(ftsSearchPhrase).join(' AND '))
+  }
+  for (const term of terms.filter(term => [...term].length < 3)) {
+    // SQLite's built-in lower() handles ASCII. Fold Swedish capitals for unindexed short terms.
+    const fold = (column: string) => `replace(replace(replace(replace(lower(${column}), 'Å', 'å'), 'Ä', 'ä'), 'Ö', 'ö'), 'É', 'é')`
+    clauses.push(`(instr(${fold('i.title')}, ?) > 0 OR instr(${fold('i.description')}, ?) > 0)`)
+    values.push(term, term)
+  }
+
+  const category = params.get('category')
+  if (category) {
+    clauses.push('(i.category_id = ? OR i.leaf_category_id = ?)')
+    values.push(category, category)
+  }
+  const county = params.get('county')
+  if (county) {
+    clauses.push('i.location_id IN (SELECT id FROM locations WHERE county = ?)')
+    values.push(county)
+  }
+  const maxPrice = params.get('maxPrice')
+  if (maxPrice !== null) {
+    clauses.push(`${status === 'active' ? currentPrice : displayPrice} <= ?`)
+    values.push(integer(maxPrice))
+  }
+  if (choice(['0', '1'], params.get('shipping'), '0') === '1') clauses.push('i.shipping_offered = 1')
+  for (const warning of new Set(params.getAll('warning'))) {
+    if (!(warningTags as readonly string[]).includes(warning)) throw new InvalidQuery()
+    clauses.push('EXISTS (SELECT 1 FROM json_each(i.warning_tags) WHERE value = ?)')
+    values.push(warning)
+  }
+  return { where: clauses.join(' AND '), values, needsResults: maxPrice !== null && status !== 'active' }
+}
+
+function readCursor(encoded: string, sort: FeedSort): [number, number] {
+  if (encoded.length > 100) throw new InvalidQuery()
+  try {
+    const value = JSON.parse(atob(encoded))
+    if (!Array.isArray(value) || value.length !== 3 || value[0] !== sort ||
+      !Number.isSafeInteger(value[1]) || !Number.isSafeInteger(value[2]) || value[2] <= 0) throw new InvalidQuery()
+    return [value[1], value[2]]
+  } catch {
+    throw new InvalidQuery()
+  }
+}
+
+type CardRow = Omit<FeedItem, 'warnings'> & { warningTags: string; hasBlob: number }
+const cardColumns = `i.id, i.lot_number AS lotNumber, i.title, i.first_seen AS firstSeen, i.ends_at AS endsAt,
+  CASE WHEN i.status = 'closed' THEN 'ended' ELSE 'active' END AS status,
+  CASE WHEN i.status = 'closed' THEN ${endedAt} END AS endedAt,
+  CASE WHEN i.status = 'closed' THEN ${finalPrice} END AS finalPrice,
+  i.bid, i.start_price AS startPrice, l.address, i.warning_tags AS warningTags, i.thumbnail_url AS thumbnailUrl,
+  EXISTS (SELECT 1 FROM thumbnails WHERE item_id = i.id) AS hasBlob`
+
+function card({ warningTags: encodedWarnings, hasBlob, thumbnailUrl, ...row }: CardRow): FeedItem {
+  const warnings = (JSON.parse(encodedWarnings) as WarningTag[]).filter(tag => warningTags.includes(tag))
+  return {
+    ...row, warnings,
+    thumbnailUrl: hasBlob || expectedUrl(thumbnailUrl, IMAGE_ORIGIN) ? `/api/items/${row.id}/thumbnail` : null,
+  }
+}
+
+// Compute price statistics only on request. Unknown prices and active bids stay out of the median.
+function summarize(db: D1Database, { where, values }: ReturnType<typeof filters>) {
+  return db.prepare(`
+    WITH matches AS MATERIALIZED (
+      SELECT CASE WHEN i.status = 'closed' THEN ${finalPrice} END AS price
+      FROM items i ${resultsJoin} WHERE ${where}
+    ), stats AS (
+      SELECT COUNT(*) AS count, COUNT(price) AS pricedCount, MIN(price) AS min, MAX(price) AS max FROM matches
+    ), middle AS (
+      SELECT price FROM matches WHERE price IS NOT NULL ORDER BY price
+      LIMIT (SELECT 2 - pricedCount % 2 FROM stats) OFFSET (SELECT MAX(0, (pricedCount - 1) / 2) FROM stats)
+    )
+    SELECT *, (SELECT AVG(price) FROM middle) AS median FROM stats
+  `).bind(...values).first<SearchSummary>()
+}
+
+api.onError((error, c) => {
+  if (error instanceof InvalidQuery) return c.json({ error: 'invalid_query' }, 400)
+  console.error(error)
+  return c.json({ error: 'database_error' }, 500)
+})
+
+api.get('/items', async c => {
+  const db = c.env.DB
+  const params = new URL(c.req.url).searchParams
+  const status = choice(statuses, params.get('status'), 'active')
+  const sort = choice(sorts, params.get('sort'), defaultSort(status))
+  const limit = Math.max(1, Math.min(60, integer(params.get('limit') ?? '36')))
+  const filter = filters(params, status)
+  const orderSpec = sort === 'ending' && status === 'all'
+    ? { key: `CASE WHEN i.status = 'closed' THEN ${afterKnown} - COALESCE(i.ends_at, 0) ELSE ${ending} END`, direction: 'ASC', results: false }
+    : orders[sort]
+  const { key, direction, results } = orderSpec
+  const cursor = params.get('cursor')
+  const comparison = direction === 'ASC' ? '>' : '<'
+  const position = cursor === null ? null : readCursor(cursor, sort)
+  // The scalar range lets SQLite seek into expression indexes before checking the ID tie-breaker.
+  const seek = position ? `AND ${key} ${comparison}= ? AND (${key}, i.id) ${comparison} (?, ?)` : ''
+  const binds = position ? [...filter.values, position[0], ...position] : filter.values
+  const order = `${key} ${direction}, i.id ${direction}`
+  const [page, summary] = await Promise.all([
+    db.prepare(`
+      WITH page AS MATERIALIZED (
+        SELECT i.id, ${key} AS sortKey FROM items i ${results || filter.needsResults ? resultsJoin : ''}
+        WHERE ${filter.where} ${seek} ORDER BY ${order} LIMIT ?
+      )
+      SELECT ${cardColumns}, page.sortKey FROM page JOIN items i ON i.id = page.id
+      LEFT JOIN locations l ON l.id = i.location_id ${resultsJoin}
+      ORDER BY page.sortKey ${direction}, i.id ${direction}
+    `).bind(...binds, limit + 1).all<CardRow & { sortKey: number }>(),
+    params.get('summary') === '1' ? summarize(db, filter) : null,
+  ])
+  const last = page.results[limit - 1]
+  const nextCursor = page.results.length > limit ? btoa(JSON.stringify([sort, last.sortKey, last.id])) : null
+  const items = page.results.slice(0, limit).map(({ sortKey, ...row }) => card(row))
+  return c.json({ items, nextCursor, ...(summary && { summary }) }, 200, cache)
+})
+
+api.get('/facets', async c => {
+  const status = choice(statuses, c.req.query('status') ?? null, 'active')
+  const { results } = await c.env.DB.prepare(`
+    WITH counts AS MATERIALIZED (
+      SELECT category_id, leaf_category_id, location_id, COUNT(*) AS count
+      FROM items i WHERE ${statusFilter(status)} GROUP BY category_id, leaf_category_id, location_id
+    ), categories_count AS (
+      SELECT category_id AS id, count FROM counts WHERE category_id IS NOT NULL
+      UNION ALL
+      SELECT leaf_category_id AS id, count FROM counts WHERE leaf_category_id IS NOT NULL AND leaf_category_id IS NOT category_id
+    )
+    SELECT 'category' AS kind, c.id, c.name, SUM(cc.count) AS count
+    FROM categories_count cc JOIN categories c ON c.id = cc.id GROUP BY c.id
+    UNION ALL
+    SELECT 'county' AS kind, c.id, c.name, SUM(counts.count) AS count FROM counts
+    JOIN locations l ON l.id = counts.location_id JOIN counties c ON c.id = l.county GROUP BY c.id
+    ORDER BY name COLLATE NOCASE
+  `).all<Facet & { kind: 'category' | 'county' }>()
+  return c.json({
+    categories: results.filter(row => row.kind === 'category').map(({ kind, ...row }) => row),
+    counties: results.filter(row => row.kind === 'county').map(({ kind, ...row }) => row),
+  }, 200, { 'Cache-Control': 'private, max-age=120' })
+})
+
+type DetailRow = CardRow & {
+  auctionId: string; description: string | null; itemNumber: string | null; images: string
+  categoryId: string | null; leafCategoryId: string | null; county: string | null
+  viewing: string | null; pickup: string | null; fees: string | null
+  shippingNote: string | null; shippingOffered: number | null; regnr: string | null
+}
+const itemEvent = (json: string | null): ItemEvent | null => json === null ? null : JSON.parse(json)
+
+api.get('/items/:id', async c => {
+  const value = await c.env.DB.prepare(`
+    SELECT ${cardColumns}, i.auction_id AS auctionId, i.description, i.item_number AS itemNumber,
+      i.category_id AS categoryId, i.leaf_category_id AS leafCategoryId, l.county, i.viewing, i.pickup, i.fees,
+      i.shipping_note AS shippingNote, i.shipping_offered AS shippingOffered, i.regnr,
+      (SELECT json_group_array(url ORDER BY position) FROM item_images WHERE item_id = i.id) AS images
+    FROM items i LEFT JOIN locations l ON l.id = i.location_id ${resultsJoin} WHERE i.id = ? AND ${visible}
+  `).bind(integer(c.req.param('id'))).first<DetailRow>()
+  if (!value) return c.notFound()
+  const { auctionId, description, itemNumber, images, categoryId, leafCategoryId, county, viewing, pickup, fees,
+    shippingNote, shippingOffered, regnr, ...row } = value
+  const detail: FeedDetail = {
+    ...card(row), description, itemNumber, fees, shippingNote, regnr,
+    categoryIds: [...new Set([categoryId, leafCategoryId].filter(id => id !== null))],
+    location: row.address === null ? null : { address: row.address, county },
+    shippingOffered: shippingOffered === null ? null : Boolean(shippingOffered),
+    viewing: itemEvent(viewing), pickup: itemEvent(pickup),
+    url: row.lotNumber === null ? null : ORIGIN + objectPath(auctionId, row.lotNumber),
+    images: (JSON.parse(images) as string[]).flatMap(image => expectedUrl(image, IMAGE_ORIGIN) ?? []),
+  }
+  return c.json(detail, 200, cache)
+})
+
+api.get('/items/:id/thumbnail', async c => {
+  const row = await c.env.DB.prepare(`
+    SELECT t.content_type AS contentType, t.data, i.thumbnail_url AS url
+    FROM items i LEFT JOIN thumbnails t ON t.item_id = i.id WHERE i.id = ? AND ${visible}
+  `).bind(integer(c.req.param('id'))).first<{ contentType: string; data: number[] | null; url: string | null }>()
+  if (row?.data) {
+    return new Response(Uint8Array.from(row.data), { headers: {
+      'Content-Type': row.contentType, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff',
+    } })
+  }
+  const url = expectedUrl(row?.url ?? null, IMAGE_ORIGIN)
+  if (url) return new Response(null, { status: 302, headers: { ...cache, Location: url } })
+  return c.notFound()
+})
+
+export { api as searchApi }
