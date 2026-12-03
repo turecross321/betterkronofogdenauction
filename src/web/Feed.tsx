@@ -5,7 +5,7 @@ import { defaultSort, sorts, statuses, warningTags, type FeedFacets, type FeedIt
   type FeedStatus, type SearchSummary, type SyncStatus } from '../shared/feed'
 import { haversineKm } from '../shared/query'
 import { BrowseNav } from './BrowseNav'
-import { useHomePoint } from './homePoint'
+import { setHomePoint, useHomePoint } from './homePoint'
 import type { Language, Locale } from './i18n'
 import { LotCard, LotDialog } from './ItemView'
 import { fetchJson, navigate, readLocal, updatedUrl, useParams, writeLocal } from './navigation'
@@ -67,6 +67,17 @@ function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSea
   const maxPrice = params.get('maxPrice') ?? ''
   const maxKm = params.get('maxKm') ?? ''
   const home = useHomePoint()
+  const [location, setLocation] = useState<'idle' | 'locating' | 'denied' | 'error'>('idle')
+
+  function locate() {
+    if (!navigator.geolocation) { setLocation('error'); return }
+    setLocation('locating')
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      setHomePoint({ lat: coords.latitude, lng: coords.longitude })
+      setLocation('idle')
+    }, error => setLocation(error.code === error.PERMISSION_DENIED ? 'denied' : 'error'), { timeout: 10_000 })
+  }
+
   return <div id="filters" className="filter-panel">
     <div className="filter-fields">
       <FacetSelect label={t('category')} options={data?.categories ?? []} value={params.get('category') ?? ''}
@@ -81,14 +92,22 @@ function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSea
             else event.currentTarget.value = maxPrice
           }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
       </label>
-      <label className="field">{t('maxDistance')}
-        <input key={maxKm} defaultValue={maxKm} type="number" min="0" max="20040" step="any" disabled={!home}
-          onBlur={event => {
-            if (event.currentTarget.validity.valid) navigate({ maxKm: event.currentTarget.value || null })
-            else event.currentTarget.value = maxKm
-          }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
-      </label>
-      {!home && <a className="text-button" href={updatedUrl({ view: 'map' })}>{t('setHomeOnMap')}</a>}
+      <div className="field distance-filter">
+        <label className="field"><span>{t('maxDistance')}</span>
+          <input key={maxKm} defaultValue={maxKm} type="number" min="0" max="20040" step="any" disabled={!home}
+            aria-describedby={home ? undefined : 'distance-filter-help'}
+            onBlur={event => {
+              if (event.currentTarget.validity.valid) navigate({ maxKm: event.currentTarget.value || null })
+              else event.currentTarget.value = maxKm
+            }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+        </label>
+        {!home && <div className="distance-filter-help">
+          <small id="distance-filter-help">{t('distanceFilterHelp')}</small>
+          <button className="text-button" type="button" disabled={location === 'locating'} onClick={locate}>{t('useLocation')}</button>
+          <a className="text-button" href={updatedUrl({ view: 'map' })}>{t('setHomeOnMap')}</a>
+          {(location === 'denied' || location === 'error') && <small role="alert">{t(location === 'denied' ? 'locationDenied' : 'locationError')}</small>}
+        </div>}
+      </div>
       <label className="check shipping"><input type="checkbox" checked={params.get('shipping') === '1'}
         onChange={event => navigate({ shipping: event.currentTarget.checked ? '1' : null })} />{t('shippingOnly')}</label>
       <label className="field"><span>{t('excludedWords')}</span>
@@ -98,7 +117,7 @@ function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSea
       </label>
     </div>
     <div className="filter-bottom">
-      <fieldset><legend>{t('warnings')}</legend>
+      <fieldset><legend>{t('warningsOnlyWith')}</legend>
         <div className="checks">{warningTags.map(tag => <label key={tag} className="check">
           <input type="checkbox" checked={warnings.includes(tag)} onChange={event => navigate({ warning: event.currentTarget.checked
             ? [...warnings, tag] : warnings.filter(warning => warning !== tag) })} />{t(tag)}
@@ -124,7 +143,7 @@ function Summary({ summary, locale, showOutcomes }: { summary: SearchSummary; lo
 }
 
 function SyncIndicator({ locale }: { locale: Locale }) {
-  const { t, timestamp } = locale
+  const { t, recentTimestamp } = locale
   const status = useQuery({
     queryKey: ['sync'], queryFn: ({ signal }) => fetchJson<SyncStatus>('/api/status', signal),
     refetchInterval: 60_000,
@@ -134,8 +153,8 @@ function SyncIndicator({ locale }: { locale: Locale }) {
   if (status.isPending) return null
   return <p className="sync" role="status">
     <span className={`sync-dot ${failures || status.isError ? 'issue' : last ? 'ok' : ''}`} aria-hidden="true" />
-    {status.isError ? t('syncUnavailable') : last ? t('synced', { date: timestamp(last) }) : t('syncPending')}
-    {!!failures && <> · {failures === 1 ? t('oneSyncFailure') : t('syncFailure', { count: failures })}</>}
+    {last ? t('synced', { date: recentTimestamp(last) }) : !failures && !status.isError ? t('syncPending') : null}
+    {(status.isError || failures > 0) && <>{last > 0 && ' · '}{t(status.isError ? 'syncUnavailable' : 'syncFailure')}</>}
   </p>
 }
 
@@ -267,7 +286,7 @@ export function Feed({ language, local, header, account }: { language: Language;
         <BrowseNav local={local} />
         <section className="hero">
           <h1>{t(deals ? 'dealsTitle' : 'heading')}</h1>
-          <p>{t(deals ? 'dealsIntro' : 'intro')}</p>
+          <p className={deals ? undefined : 'feed-intro'}>{t(deals ? 'dealsIntro' : 'intro')}</p>
           {deals && <p className="hero-note">{t('dealsFeesNote')}</p>}
         </section>
         {deals ? <div className="deals-bar">

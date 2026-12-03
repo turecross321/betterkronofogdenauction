@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FavoriteItem } from '../shared/planning'
 import { stockholmDay } from '../shared/stockholm'
@@ -55,23 +55,32 @@ export function FavoriteStar({ id, account, local }: { id: number; account: stri
 
 function PriceEditor({ id, account, price, local }: { id: number; account: string; price: number | null; local: Locale }) {
   const change = useFavoriteChange(id, account)
-  const [draft, setDraft] = useState(price?.toString() ?? '')
+  const savedPrice = price?.toString() ?? ''
+  const [draft, setDraft] = useState(savedPrice)
+  const hintId = useId()
+  useEffect(() => { setDraft(savedPrice) }, [savedPrice])
   return <form className="favorite-price" onSubmit={event => {
     event.preventDefault()
-    change.mutate({ method: 'PATCH', maxPrice: draft ? Number(draft) : null })
+    if (!change.isPending && draft !== savedPrice) change.mutate({ method: 'PATCH', maxPrice: draft ? Number(draft) : null })
   }}>
     <label className="field">{local.t('favoriteMax')}
-      <input inputMode="numeric" pattern="[0-9]*" maxLength={14} value={draft} onChange={event => setDraft(event.currentTarget.value)} />
+      <input inputMode="numeric" pattern="[0-9]*" maxLength={14} value={draft} aria-describedby={hintId}
+        readOnly={change.isPending} onChange={event => {
+          change.reset()
+          setDraft(event.currentTarget.value)
+        }} />
     </label>
-    <button className="text-button" disabled={change.isPending || draft === (price?.toString() ?? '')}>{local.t('save')}</button>
+    <button className="button secondary" type="submit" disabled={change.isPending || draft === savedPrice}>{local.t('save')}</button>
+    <span role="status">{change.isSuccess && local.t('saved')}</span>
     {change.isError && <span className="account-error" role="alert">{local.t('account_error')}</span>}
+    <small id={hintId} className="favorite-price-hint">{local.t('favoriteMaxHelp')}</small>
   </form>
 }
 
 export function FavoriteMax({ id, account, local }: { id: number; account: string; local: Locale }) {
   const { data } = useFavoriteIds(account)
   const price = data?.[id]
-  return price === undefined ? null : <PriceEditor key={price ?? 'empty'} id={id} account={account} price={price} local={local} />
+  return price === undefined ? null : <PriceEditor key={JSON.stringify([account, id])} id={id} account={account} price={price} local={local} />
 }
 
 export function FavoritesPage({ account, local, renderCard }: {
@@ -109,8 +118,8 @@ export function FavoritesPage({ account, local, renderCard }: {
         const label = distanceLabel(home, group.find(item => item.pickupPoint)?.pickupPoint ?? null, local)
         const sum = group.reduce((total, item) => total + Math.max(0, item.bid ?? 0), 0)
         return <section className="trip" key={first.id}>
-          <h3>{first.pickupAddress ?? t('pickupPlaceUnknown')}</h3>
-          <p>{first.pickupDate === null ? t('pickupDateUnknown') : local.date(first.pickupDate)}{label && ' · ' + label}</p>
+          <h3>{first.pickupDate === null ? t('pickupDateUnknown') : local.date(first.pickupDate)}</h3>
+          <p>{first.pickupAddress ?? t('pickupPlaceUnknown')}{label && ' · ' + label}</p>
           <p>{t('tripBids', { count: group.length, total: local.money(sum) })}</p>
           <ul>{group.map(item => <li key={item.id}>
             <a href={updatedUrl({ item: String(item.id) })} onClick={event => {

@@ -11,12 +11,27 @@ export function Privacy({ local }: { local: Locale }) {
   const [name, domain] = address?.split('@') ?? []
   return <section className="account-panel privacy-panel">
     <h1>{t('privacy')}</h1>
-    <p>{t('privacyAccount')}</p>
-    <p>{t('privacyRetention')}</p>
-    <p>{t('privacyThirdParties')}</p>
-    <p>{t('privacyRights')}</p>
-    <p>{t('privacyContact')} {address ? <a href={`mailto:${encodeURIComponent(name)}@${domain}`}>{address}</a>
-      : t(contact.isPending ? 'loading' : 'contactUnavailable')}</p>
+    <section>
+      <h2>{t('privacyStorageHeading')}</h2>
+      <p>{t('privacyAccount')}</p>
+    </section>
+    <section>
+      <h2>{t('privacyRetentionHeading')}</h2>
+      <p>{t('privacyRetention')}</p>
+    </section>
+    <section>
+      <h2>{t('privacyServicesHeading')}</h2>
+      <p>{t('privacyThirdParties')}</p>
+    </section>
+    <section>
+      <h2>{t('privacyChoicesHeading')}</h2>
+      <p>{t('privacyRights')}</p>
+    </section>
+    <section>
+      <h2>{t('privacyContact')}</h2>
+      <p>{address ? <a href={`mailto:${encodeURIComponent(name)}@${domain}`}>{address}</a>
+        : t(contact.isPending ? 'loading' : 'contactUnavailable')}</p>
+    </section>
     <button className="text-button" onClick={() => navigate({ view: null })}>{t('backToFeed')}</button>
   </section>
 }

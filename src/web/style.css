@@ -60,7 +60,8 @@ body { margin: 0; min-width: 280px; }
 .favorite-price { margin-block: 10px; }
 .favorite-price .field { max-width: 100%; }
 .favorite-price input { max-width: 9rem; }
-.favorite-price .text-button { min-height: 41px; }
+.favorite-price .button { min-height: 41px; }
+.favorite-price-hint { flex-basis: 100%; color: var(--muted); }
 .distance { color: var(--muted); font-size: .86rem; }
 .favorite-grid, .trip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
 .favorite-section, .trip-section { margin-block: 20px; }
@@ -148,6 +149,9 @@ select {
 .filter-panel { padding: 17px; margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 .filter-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .field { display: grid; gap: 6px; min-width: 0; }
+.distance-filter-help { display: grid; justify-items: start; gap: 4px; color: var(--muted); }
+.distance-filter-help .text-button { padding-inline: 0; text-align: start; }
+.distance-filter-help [role="alert"] { color: var(--unsold); }
 .field span, legend, .sort span { color: var(--muted); font-size: .875rem; font-weight: 600; }
 .field input, .field select, .sort select { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 41px; }
 .shipping { min-height: 41px; }
@@ -201,6 +205,7 @@ select {
 .outcome-badge.unknown { background: var(--unknown-badge-bg); }
 [data-outcome='unsold'] :is(.lot-image, .detail-photo, .photo-strip) img { filter: grayscale(1); opacity: .58; }
 .card-warning { position: absolute; top: 10px; left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 16px); border-radius: 6px; background: var(--warning-bg); color: var(--warning); padding: 3px 6px; font-size: .8rem; font-weight: 650; pointer-events: none; }
+.lot:has(> .favorite-star) .card-warning { box-sizing: border-box; max-width: calc(100% - 64px); }
 .lot-text { display: flex; flex: 1; flex-direction: column; padding: 12px 13px; }
 .lot-text h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; font-size: clamp(.95rem, 1.6vw, 1.08rem); line-height: 1.25; min-height: 2.5em; letter-spacing: -.02em; font-weight: 700; overflow-wrap: anywhere; }
 .address, .ended-date { color: var(--muted); font-size: .875rem; }
@@ -219,9 +224,10 @@ select {
 .car-info span { font-size: .75rem; white-space: nowrap; }
 .blocket-car { border-color: var(--accent); color: var(--on-accent); background: var(--accent); font-weight: 700; }
 .blocket-car:hover { background: var(--accent-hover); }
-.lot-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 10px 10px; }
+.lot-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 8px 8px; }
 .lot-actions:empty { display: none; }
-.lot-actions .car-info { flex: 1 1 auto; }
+.lot-actions .car-info { flex: 1 1 auto; min-height: 36px; gap: 1px; padding: 3px 5px; font-size: .8rem; line-height: 1.15; white-space: nowrap; }
+.lot-actions .car-info:not(.blocket-car) { flex-direction: column; }
 .new-badge { flex: none; border-radius: 6px; background: var(--accent-soft); padding: 2px 6px; font-size: .8rem; font-weight: 650; }
 
 .notice { margin: 0; padding: 35px 20px; text-align: center; color: var(--muted); }
@@ -247,6 +253,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .registry-feedback:not(:empty) { margin-top: 7px; }
 .registry-feedback code { color: var(--ink); user-select: all; }
 .detail-heading h2 { font-size: clamp(1.35rem, 3vw, 2rem); line-height: 1.12; letter-spacing: -.04em; font-weight: 740; margin: 10px 0 5px; overflow-wrap: anywhere; }
+.outcome-note { margin: 4px 0; color: var(--muted); font-size: .9rem; }
 .detail-heading .price { margin-block: 15px; }
 .detail-heading .price strong { font-size: 1.3rem; }
 .detail-heading .hammer-price strong { font-size: 1.55rem; }
@@ -270,6 +277,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .vehicle-facts code { user-select: all; }
 .vehicle-name-editor { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
 .vehicle-name-editor .field { flex: 1 1 220px; max-width: 430px; }
+.vehicle-name-hint { margin: 4px 0 8px; color: var(--muted); font-size: .875rem; }
 .marketplaces a { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); text-decoration: none; }
 .marketplaces a:hover { background: var(--accent-soft); }
 .card-estimate { display: grid; gap: 2px; margin: 8px 0 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; min-height: 2.6em; }
@@ -302,12 +310,19 @@ html:has(dialog[open]) { overflow: hidden; }
   .action { width: 100%; }
 }
 
+@media (width < 600px) {
+  .hero { border-radius: 12px; padding: 14px 16px; }
+  .hero h1 { font-size: clamp(1.5rem, 5vw, 1.85rem); }
+  .hero p { margin-top: 8px; }
+  .hero .feed-intro { display: none; }
+  .results-bar .account-actions { width: 100%; }
+  .results-bar .sort { flex: 0 0 100%; }
+  .results-bar .sort select { flex: 1; }
+}
+
 @media (max-width: 420px) {
   .site-header { flex-wrap: wrap; gap: 5px 8px; padding-block: 8px; }
   .preferences { justify-content: flex-end; gap: 5px; flex-wrap: wrap; margin-left: auto; }
-  .hero { border-radius: 12px; padding: 21px 16px; }
-  .hero h1 { font-size: clamp(1.7rem, 8vw, 2.1rem); }
-  .hero p { margin-top: 9px; }
   .filter-button { padding-inline: 10px; gap: 6px; }
   .search { padding-inline: 10px; gap: 8px; }
   .filter-bottom { flex-wrap: wrap; }
@@ -457,3 +472,9 @@ html:has(dialog[open]) { overflow: hidden; }
   .map-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .login-panel .action, .search-editor .action { width: 100%; }
 }
+
+/* Its help text is long, so the distance filter gets a full row after the other fields. */
+.distance-filter { grid-column: 1 / -1; order: 1; }
+.distance-filter > .field { max-width: 20rem; }
+.distance-filter .distance-filter-help { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.distance-filter-help small { flex-basis: 100%; }

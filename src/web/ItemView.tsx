@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { FeedDetail, FeedItem } from '../shared/feed'
 import { calendarEvent } from '../shared/calendar'
@@ -79,9 +79,9 @@ function Price({ item, locale }: { item: FeedItem; locale: Locale }) {
   return <div className="price"><span>{label}</span><strong>{value}</strong></div>
 }
 
-function OutcomeBadge({ outcome, locale }: { outcome: FeedItem['outcome']; locale: Locale }) {
+function OutcomeBadge({ outcome, locale, title }: { outcome: FeedItem['outcome']; locale: Locale; title?: string }) {
   const message = { sold: 'sold', unsold: 'unsold', unknown: 'outcomeUnknown' } as const
-  return <span className={`outcome-badge ${outcome}`}>{locale.t(message[outcome])}</span>
+  return <span className={`outcome-badge ${outcome}`} title={title}>{locale.t(message[outcome])}</span>
 }
 
 function Image({ src, fallback, eager, locale }: { src: string | null; fallback?: string | null; eager?: boolean; locale: Locale }) {
@@ -107,7 +107,7 @@ export function LotCard({ item, locale, isNew, account }: {
       <div className="lot-image">
         <Image src={item.thumbnailUrl} locale={locale} />
         {item.status === 'ended'
-          ? <OutcomeBadge outcome={item.outcome} locale={locale} />
+          ? <OutcomeBadge outcome={item.outcome} locale={locale} title={item.outcome === 'unknown' ? t('outcomeUnknownHelp') : undefined} />
           : <div className="timing active"><Timing item={item} locale={locale} /></div>}
       </div>
       <div className="lot-text">
@@ -183,6 +183,7 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
   const distance = distanceLabel(useHomePoint(), item.pickupPoint, locale)
   const [selected, setSelected] = useState(0)
   const [nameDraft, setNameDraft] = useState<string | null>(() => item.vehicle ? readVehicleName(item.id) : null)
+  const searchNameHintId = useId()
   const [registryFeedback, setRegistryFeedback] = useState<'plateCopied' | 'plateCopyFailed' | null>(null)
   const car = item.vehicle?.kind === 'car'
   const year = item.vehicle?.year?.value ?? null
@@ -205,11 +206,12 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
   const searchSection = (item.vehicle || links.length > 0) && <section><h3>{t('relatedSearch')}</h3>
     {item.vehicle && <div className="vehicle-name-editor">
       <label className="field">{t('carSearchName')}
-        <input type="text" value={nameDraft ?? item.vehicle.searchName} maxLength={160}
+        <input type="text" value={nameDraft ?? item.vehicle.searchName} maxLength={160} aria-describedby={searchNameHintId}
           onChange={event => editName(event.currentTarget.value)} />
       </label>
       {nameDraft !== null && <button className="text-button" type="button" onClick={() => editName(null)}>{t('resetCarSearchName')}</button>}
     </div>}
+    {item.vehicle && <p className="vehicle-name-hint" id={searchNameHintId}>{t('carSearchNameHelp')}</p>}
     <div className="marketplaces">{links.filter(([label]) => label !== 'blocket' || !car).map(([label, url]) =>
       <a key={label} href={url} target="_blank" rel="noreferrer">{t(label)}</a>)}</div>
   </section>
@@ -232,6 +234,7 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
           {account && <FavoriteStar id={item.id} account={account} local={locale} />}
         </div>
         <h2 id="detail-title">{itemTitle(item, locale)}</h2>
+        {item.status === 'ended' && item.outcome === 'unknown' && <p className="outcome-note">{t('outcomeUnknownHelp')}</p>}
         {(item.pickupAddress ?? item.address) && <p className="address">{item.pickupAddress ?? item.address}</p>}
         {distance && <p className="distance">{distance}</p>}
         {item.warnings.length > 0 && <ul className="warning-list">{item.warnings.map(tag => <li key={tag}>{t(tag)}</li>)}</ul>}
