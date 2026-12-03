@@ -23,7 +23,8 @@ function form(body: Record<string, unknown> | null): SearchForm {
     return value.trim()
   }
   const maxPrice = body?.maxPrice
-  const warning = body?.warning
+  // Searches saved before the defect filter was retired still carry it.
+  const warning = Array.isArray(body?.warning) ? body.warning.filter(tag => tag !== 'defects') : body?.warning
   const shipping = body?.shipping
   if ((maxPrice !== null && (typeof maxPrice !== 'number' || !Number.isSafeInteger(maxPrice) || maxPrice < 0))
     || !Array.isArray(warning) || warning.length > warningTags.length || warning.some(tag => !warningTags.includes(tag))

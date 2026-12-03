@@ -65,6 +65,7 @@ export function filters(params: URLSearchParams, status: FeedStatus, bounded = f
   }
   if (choice(['0', '1'], params.get('shipping'), '0') === '1') clauses.push('i.shipping_offered = 1')
   for (const warning of new Set(params.getAll('warning'))) {
+    if (warning === 'defects') continue // Retired filter: old links must keep working.
     if (!(warningTags as readonly string[]).includes(warning)) throw new InvalidQuery()
     clauses.push('EXISTS (SELECT 1 FROM json_each(i.warning_tags) WHERE value = ?)')
     values.push(warning)

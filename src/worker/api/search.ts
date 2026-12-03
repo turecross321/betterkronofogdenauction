@@ -65,7 +65,7 @@ const placeJoins = 'LEFT JOIN locations l ON l.id = i.location_id LEFT JOIN pick
 
 function card({ warningTags: encodedWarnings, hasBlob, thumbnailUrl, description, rootCategory, leafCategory,
   estimateValue, confidence, estimateBasis, lat, lng, images, ...row }: CardRow): FeedItem {
-  const warnings = (JSON.parse(encodedWarnings) as WarningTag[]).filter(tag => warningTags.includes(tag))
+  const warnings = (JSON.parse(encodedWarnings) as WarningTag[]).filter(tag => (warningTags as readonly string[]).includes(tag))
   return {
     ...row, warnings, estimate: estimateValue == null ? null : { value: estimateValue, confidence, basis: parseBasis(estimateBasis) },
     pickupPoint: lat === null || lng === null ? null : { lat, lng },

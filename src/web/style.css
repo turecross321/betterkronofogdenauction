@@ -508,4 +508,8 @@ html:has(dialog[open]) { overflow: hidden; }
 /* A card picture is too small for a counter beside its badges, so only screen readers get the position. */
 .lot > .photo-arrows .photo-count { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .lot > .photo-arrows button { width: 32px; height: 32px; }
-@media (hover: hover) { .lot > .photo-arrows button { opacity: .75; } .lot:hover > .photo-arrows button, .lot > .photo-arrows button:focus-visible { opacity: 1; } }
+/* With a mouse, card arrows appear only over the picture. Touch screens have no hover, so they stay visible there. */
+@media (hover: hover) {
+  .lot > .photo-arrows button { opacity: 0; transition: opacity .15s; }
+  .lot:has(.lot-image:hover) > .photo-arrows button, .lot > .photo-arrows:hover button, .lot > .photo-arrows button:focus-visible { opacity: 1; }
+}

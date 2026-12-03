@@ -6,7 +6,8 @@ import type { Estimate, EstimateSummary } from './valuation'
 
 export const statuses = ['active', 'ended', 'all'] as const
 export const sorts = ['ending', 'newest', 'price-asc', 'price-desc', 'bid', 'recently-ended'] as const
-export const warningTags = ['defects', 'untested', 'missing_keys', 'no_shipping', 'missing_parts'] as const satisfies readonly WarningTag[]
+// 'defects' is not listed: nearly every lot had it, so as a tag or filter it told visitors nothing.
+export const warningTags = ['untested', 'missing_keys', 'no_shipping', 'missing_parts'] as const satisfies readonly WarningTag[]
 export type FeedStatus = typeof statuses[number]
 export type FeedSort = typeof sorts[number]
 
