@@ -361,5 +361,7 @@
   "searchInMap": "Sök adressen i OpenStreetMap",
   "accountNav": "Konto",
   "oneLot": "1 objekt",
-  "lotCount": "{count} objekt"
+  "lotCount": "{count} objekt",
+  "statRegistrationYear": "Reg.år",
+  "statMileage": "Körsträcka"
 }

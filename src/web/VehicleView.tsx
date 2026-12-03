@@ -27,10 +27,10 @@ function subscribeName(listener: () => void) {
   }
 }
 
-export function CarInfoButton({ plate }: { plate: FeedItem['regnr'] }) {
+export function CarInfoButton({ plate, compact }: { plate: FeedItem['regnr']; compact?: boolean }) {
   const url = carInfoUrl(plate)
   return url && <a className="car-info" href={url} target="_blank" rel="noreferrer">
-    <strong>{plate}</strong> <span>car.info ↗</span>
+    {compact ? 'car.info ↗' : <><strong>{plate}</strong> <span>car.info ↗</span></>}
   </a>
 }
 
@@ -72,25 +72,28 @@ export function VehicleSpecs({ vehicle, locale }: { vehicle: VehicleDetails; loc
 
 export function VehicleFacts({ vehicle, locale, plate }: { vehicle: VehicleDetails; locale: Locale; plate: string | null }) {
   const { t, date } = locale
-  const checked = vehicle.inspection
-  const checkedDate = checked?.date ? date(Date.parse(checked.date)) : null
-  const facts: [Message, string | number | null][] = [
-    ['registrationPlate', plate],
-    [vehicle.year?.source === 'registration' ? 'registrationYear' : 'modelYear', vehicle.year?.value ?? null],
-    ['mileage', mileageText(vehicle.mileage, locale)],
+  const main: [Message, string | number | null][] = [
+    [vehicle.year?.source === 'registration' ? 'statRegistrationYear' : 'modelYear', vehicle.year?.value ?? null],
+    ['statMileage', mileageText(vehicle.mileage, locale)],
     ['gearbox', vehicle.gearbox && t(vehicle.gearbox)],
     ['fuel', vehicle.fuel.length ? vehicle.fuel.map(fuel => t(fuel)).join(' / ') : null],
-    ['inspection', checked ? [t(checked.status), checkedDate].filter(Boolean).join(' · ') : null],
-    ['roadStatus', vehicle.drivingBan ? t('drivingBan') : null],
-    ['keys', vehicle.keys],
   ]
-  if (facts.every(([, value]) => value === null)) return null
-  return <section aria-label={t('vehicle')}>
-    <dl className="vehicle-facts">
-      {facts.map(([label, value]) => value !== null && <div key={label}>
-        <dt>{t(label)}</dt><dd>{label === 'registrationPlate' ? <code>{value}</code> : value}</dd>
-      </div>)}
-    </dl>
+  const shown = main.filter(([, value]) => value !== null)
+  const checked = vehicle.inspection
+  const notes = [
+    checked && [t(checked.status), checked.date ? date(Date.parse(checked.date)) : null].filter(Boolean).join(' '),
+    vehicle.keys !== null && `${t('keys')}: ${vehicle.keys}`,
+  ].filter(Boolean)
+  if (!shown.length && !notes.length && !plate && !vehicle.drivingBan) return null
+  return <section className="vehicle-overview" aria-label={t('vehicle')}>
+    {shown.length > 0 && <dl className="vehicle-stats">
+      {shown.map(([label, value]) => <div key={label}><dd>{value}</dd><dt>{t(label)}</dt></div>)}
+    </dl>}
+    {(plate || notes.length > 0 || vehicle.drivingBan) && <div className="vehicle-notes">
+      {plate && <span className="plate" title={t('registrationPlate')}>{plate}</span>}
+      {vehicle.drivingBan && <span className="vehicle-alert">{t('drivingBan')}</span>}
+      {notes.length > 0 && <span>{notes.join(' · ')}</span>}
+    </div>}
   </section>
 }
 

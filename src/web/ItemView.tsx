@@ -240,8 +240,8 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
         {item.warnings.length > 0 && <ul className="warning-list">{item.warnings.map(tag => <li key={tag}>{t(tag)}</li>)}</ul>}
         {item.vehicle && <div className="vehicle-summary">
           <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />
-          <div className="detail-actions">
-            <CarInfoButton plate={item.regnr} />
+          <div className="vehicle-links">
+            {plate && <CarInfoButton plate={plate} compact />}
             {car && searchName && <CarBlocketButton name={searchName} year={year} />}
             {plate && <RegistryButton plate={plate} locale={locale} onResult={setRegistryFeedback} />}
           </div>

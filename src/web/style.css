@@ -480,11 +480,18 @@ html:has(dialog[open]) { overflow: hidden; }
 .distance-filter-help small { flex-basis: 100%; }
 
 /* Vehicle details sit above the price so they are visible as soon as a car is opened. */
-.vehicle-summary { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
-.vehicle-summary .vehicle-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; overflow-wrap: anywhere; }
-.vehicle-summary dt { font-size: .75rem; }
-.vehicle-summary dd { font-size: .875rem; line-height: 1.25; }
-.vehicle-summary .detail-actions { margin-top: 8px; gap: 6px; }
-.vehicle-summary .car-info { flex: 1 1 auto; min-height: 40px; }
+.vehicle-summary { margin-top: 14px; display: grid; gap: 10px; }
+.vehicle-overview { display: grid; gap: 10px; }
+.vehicle-stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, auto); justify-content: stretch; border-block: 1px solid var(--line); padding-block: 10px; }
+.vehicle-stats > div { min-width: 0; padding-inline: 8px; text-align: center; }
+.vehicle-stats > div + div { border-left: 1px solid var(--line); }
+.vehicle-stats dd { margin: 0; font-weight: 700; font-size: .92rem; text-wrap: balance; line-height: 1.25; }
+.vehicle-stats dt { margin-top: 2px; color: var(--muted); font-size: .72rem; overflow-wrap: anywhere; }
+.vehicle-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--muted); font-size: .85rem; }
+.vehicle-notes .vehicle-alert { margin: 0; }
+.plate { padding: 2px 8px; border: 2px solid #1b1b1b; border-radius: 5px; background: #fff; color: #111; font-weight: 800; letter-spacing: .08em; user-select: all; }
+.vehicle-links { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, auto); gap: 6px; }
+.vehicle-links .car-info { min-height: 40px; padding: 6px 10px; background: transparent; border-color: var(--line); color: var(--accent); font-size: .82rem; font-weight: 650; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vehicle-links .car-info:hover { background: var(--accent-soft); }
 .vehicle-summary .registry-feedback:empty { display: none; }
 @media (max-width: 599px) { .detail-gallery:has(+ .detail-heading .vehicle-summary) .detail-photo { height: 180px; } }

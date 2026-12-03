@@ -361,5 +361,7 @@
   "searchInMap": "Search the address in OpenStreetMap",
   "accountNav": "Account",
   "oneLot": "1 lot",
-  "lotCount": "{count} lots"
+  "lotCount": "{count} lots",
+  "statRegistrationYear": "Reg. year",
+  "statMileage": "Mileage"
 }
