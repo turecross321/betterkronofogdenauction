@@ -238,6 +238,17 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
         {(item.pickupAddress ?? item.address) && <p className="address">{item.pickupAddress ?? item.address}</p>}
         {distance && <p className="distance">{distance}</p>}
         {item.warnings.length > 0 && <ul className="warning-list">{item.warnings.map(tag => <li key={tag}>{t(tag)}</li>)}</ul>}
+        {item.vehicle && <div className="vehicle-summary">
+          <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />
+          <div className="detail-actions">
+            <CarInfoButton plate={item.regnr} />
+            {car && searchName && <CarBlocketButton name={searchName} year={year} />}
+            {plate && <RegistryButton plate={plate} locale={locale} onResult={setRegistryFeedback} />}
+          </div>
+          <p className="registry-feedback" role="status">{registryFeedback && <>
+            {t(registryFeedback)} {registryFeedback === 'plateCopyFailed' && <code>{plate}</code>}
+          </>}</p>
+        </div>}
         <Price item={item} locale={locale} />
         <ValuationBox item={item} locale={locale} />
         {account && item.status === 'active' && <FavoriteMax id={item.id} account={account} local={locale} />}
@@ -245,19 +256,13 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
           {auction && <a className="action" href={auction} target="_blank" rel="noreferrer">
             {t(item.status === 'active' ? 'bidButton' : 'officialPage')}
           </a>}
-          <CarInfoButton plate={item.regnr} />
-          {car && searchName && <CarBlocketButton name={searchName} year={year} />}
-          {item.vehicle && plate && <RegistryButton plate={plate} locale={locale} onResult={setRegistryFeedback} />}
+          {!item.vehicle && <CarInfoButton plate={item.regnr} />}
         </div>
-        <p className="registry-feedback" role="status">{registryFeedback && <>
-          {t(registryFeedback)} {registryFeedback === 'plateCopyFailed' && <code>{plate}</code>}
-        </>}</p>
       </div>
     </div>
     <div className="detail-sections">
       <PickupPlace item={item} locale={locale} />
       <CalendarDownloads item={item} local={locale} />
-      {item.vehicle && <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />}
       {item.vehicle && searchSection}
       {sections.map(([key, value]) => value && <section key={key}><h3>{t(key)}</h3><p>{value}</p></section>)}
       {!item.vehicle && searchSection}

@@ -85,7 +85,7 @@ export function VehicleFacts({ vehicle, locale, plate }: { vehicle: VehicleDetai
     ['keys', vehicle.keys],
   ]
   if (facts.every(([, value]) => value === null)) return null
-  return <section><h3>{t('vehicle')}</h3>
+  return <section aria-label={t('vehicle')}>
     <dl className="vehicle-facts">
       {facts.map(([label, value]) => value !== null && <div key={label}>
         <dt>{t(label)}</dt><dd>{label === 'registrationPlate' ? <code>{value}</code> : value}</dd>

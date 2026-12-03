@@ -478,3 +478,13 @@ html:has(dialog[open]) { overflow: hidden; }
 .distance-filter > .field { max-width: 20rem; }
 .distance-filter .distance-filter-help { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .distance-filter-help small { flex-basis: 100%; }
+
+/* Vehicle details sit above the price so they are visible as soon as a car is opened. */
+.vehicle-summary { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.vehicle-summary .vehicle-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; overflow-wrap: anywhere; }
+.vehicle-summary dt { font-size: .75rem; }
+.vehicle-summary dd { font-size: .875rem; line-height: 1.25; }
+.vehicle-summary .detail-actions { margin-top: 8px; gap: 6px; }
+.vehicle-summary .car-info { flex: 1 1 auto; min-height: 40px; }
+.vehicle-summary .registry-feedback:empty { display: none; }
+@media (max-width: 599px) { .detail-gallery:has(+ .detail-heading .vehicle-summary) .detail-photo { height: 180px; } }
