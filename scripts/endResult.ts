@@ -23,8 +23,8 @@ export async function parseEndResultPdf(bytes: Uint8Array): Promise<Map<number, 
       const text = items.flatMap(item => 'str' in item && item.str.trim() ? [item] : [])
       if (n === 1 && !text[0]?.str.startsWith('Slutprislista')) throw new Error('Missing end-result PDF heading')
 
-      // wkhtmltopdf lays out the lot, the right-aligned SEK price and the title in separate columns.
-      // Use their positions so a title containing a price cannot become the hammer price.
+      // wkhtmltopdf sizes the lot, price and title columns to their content, so x positions vary
+      // between rounds. Read cells in order; the price is always the cell after the lot number.
       const rows = new Map<number, typeof text>()
       for (const item of text) {
         const baseline = Math.round(item.transform[5])
@@ -33,14 +33,13 @@ export async function parseEndResultPdf(bytes: Uint8Array): Promise<Map<number, 
         rows.set(baseline, row)
       }
       for (const row of rows.values()) {
-        const columns: string[][] = [[], [], []]
-        for (const item of row.sort((a, b) => a.transform[4] - b.transform[4])) {
-          const x = (item.transform[4] - left) / (right - left)
-          columns[x < 0.12 ? 0 : x < 0.4 ? 1 : 2].push(item.str.trim())
-        }
-        const [lot, amount, title] = columns.map(column => column.join(' '))
+        row.sort((a, b) => a.transform[4] - b.transform[4])
+        const [lot, amount = '', ...rest] = row.map(item => item.str.trim())
+        if (!/^\d+$/.test(lot) || (row[0].transform[4] - left) / (right - left) >= 0.12) continue
+        if (amount === '-') continue // listed without a hammer price
+        const title = rest.join(' ')
         const money = /^(\d+|\d{1,3}(?:\s+\d{3})+)\s*SEK$/i.exec(amount)
-        if (!/^\d+$/.test(lot) || !money) continue
+        if (!money) throw new Error(`Unreadable price for lot ${lot}: ${amount}`)
         const lotNumber = Number(lot)
         const price = Number(money[1].replace(/\s/g, ''))
         if (!Number.isSafeInteger(lotNumber) || lotNumber < 1 || !Number.isSafeInteger(price) || prices.has(lotNumber)) {
