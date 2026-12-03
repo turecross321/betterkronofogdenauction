@@ -33,6 +33,7 @@ export function navigate(updates: Parameters<typeof updatedUrl>[0], replace = fa
 
 export async function fetchJson<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(path, { signal })
+  if (response.status === 401) window.dispatchEvent(new Event('session-expired'))
   if (!response.ok) throw new Error(String(response.status))
   return response.json() as Promise<T>
 }

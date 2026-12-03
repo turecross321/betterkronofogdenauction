@@ -3,10 +3,11 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 // Run the actual D1 SQL against SQLite without starting a server or using the network.
 export function bindDatabase(sqlite: DatabaseSync): D1Database {
   function prepare(sql: string, values: SQLInputValue[] = []) {
-    const all = async () => ({ results: sqlite.prepare(sql).all(...values) })
+    const execute = () => ({ results: sqlite.prepare(sql).all(...values) })
     return {
       bind: (...params: SQLInputValue[]) => prepare(sql, params),
-      all,
+      execute,
+      async all() { return execute() },
       async first(column?: string) {
         const row = sqlite.prepare(sql).get(...values)
         return column ? row?.[column] ?? null : row ?? null
@@ -20,7 +21,7 @@ export function bindDatabase(sqlite: DatabaseSync): D1Database {
       sqlite.exec('BEGIN')
       try {
         const results = []
-        for (const statement of statements) results.push(await statement.all())
+        for (const statement of statements) results.push(statement.execute())
         sqlite.exec('COMMIT')
         return results
       } catch (error) {

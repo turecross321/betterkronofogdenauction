@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
-import { defaultSort, sorts, statuses, warningTags, type Facet, type FeedDetail, type FeedItem, type FeedSort, type FeedStatus, type SearchSummary } from '../../shared/feed'
+import { defaultSort, sorts, statuses, warningTags, type Facet, type FeedDetail, type FeedItem, type FeedSort, type SearchSummary } from '../../shared/feed'
 import { expectedUrl, IMAGE_ORIGIN } from '../../shared/links'
-import { ftsSearchPhrase, searchTerms } from '../../shared/searchText'
+import { choice, displayPrice, filters, finalPrice, integer, InvalidQuery, statusFilter, visible } from './filters'
 import type { WarningTag } from '../../shared/description'
 import type { ItemEvent } from '../../shared/types'
 import { extractVehicleDetails } from '../../shared/vehicleDetails'
@@ -9,15 +9,11 @@ import { objectPath, ORIGIN } from '../scraper/fetcher'
 
 const api = new Hono<{ Bindings: { DB: D1Database } }>()
 const cache = { 'Cache-Control': 'private, max-age=30' }
-const visible = "i.status IN ('active', 'closed')"
 // The archive column is populated from PDFs. The legacy results column contains last observed bids.
 const outcome = `CASE WHEN i.status = 'closed' THEN
   CASE WHEN i.outcome = 'unknown' AND i.final_price IS NOT NULL THEN 'sold' ELSE i.outcome END
   ELSE 'unknown' END`
-const finalPrice = "CASE WHEN i.status = 'closed' AND i.outcome != 'unsold' THEN i.final_price END"
 const endedAt = 'COALESCE(i.ends_at, r.closed_at)'
-const currentPrice = 'COALESCE(NULLIF(i.bid, 0), i.start_price)'
-const displayPrice = `CASE WHEN i.status = 'closed' THEN ${finalPrice} ELSE ${currentPrice} END`
 const resultsJoin = 'LEFT JOIN results r ON r.item_id = i.id'
 const afterKnown = Number.MAX_SAFE_INTEGER
 const beforeKnown = -afterKnown
@@ -30,68 +26,6 @@ const orders = {
   bid: { key: `COALESCE(i.bid, ${beforeKnown})`, direction: 'DESC' },
   'recently-ended': { key: `COALESCE(CASE WHEN i.status = 'closed' THEN i.ends_at END, ${beforeKnown})`, direction: 'DESC' },
 } as const
-
-class InvalidQuery extends Error {}
-
-function choice<T extends string>(options: readonly T[], value: string | null, fallback: T): T {
-  if (value === null) return fallback
-  if (!(options as readonly string[]).includes(value)) throw new InvalidQuery()
-  return value as T
-}
-
-function integer(value: string): number {
-  const parsed = Number(value)
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed)) throw new InvalidQuery()
-  return parsed
-}
-
-function statusFilter(status: FeedStatus): string {
-  if (status === 'all') return visible
-  return `${visible} AND i.status = '${status === 'active' ? 'active' : 'closed'}'`
-}
-
-function filters(params: URLSearchParams, status: FeedStatus) {
-  const clauses = [statusFilter(status)]
-  const values: (string | number)[] = []
-  const query = params.get('q') ?? ''
-  if (query.length > 200) throw new InvalidQuery()
-  const terms = searchTerms(query)
-  if (terms.length > 24) throw new InvalidQuery()
-  const long = terms.filter(term => [...term].length >= 3)
-  if (long.length) {
-    clauses.push('i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)')
-    values.push(long.map(ftsSearchPhrase).join(' AND '))
-  }
-  for (const term of terms.filter(term => [...term].length < 3)) {
-    // SQLite's built-in lower() handles ASCII. Fold Swedish capitals for unindexed short terms.
-    const fold = (column: string) => `replace(replace(replace(replace(lower(${column}), 'Å', 'å'), 'Ä', 'ä'), 'Ö', 'ö'), 'É', 'é')`
-    clauses.push(`(instr(${fold('i.title')}, ?) > 0 OR instr(${fold('i.description')}, ?) > 0)`)
-    values.push(term, term)
-  }
-
-  const category = params.get('category')
-  if (category) {
-    clauses.push('(i.category_id = ? OR i.leaf_category_id = ?)')
-    values.push(category, category)
-  }
-  const county = params.get('county')
-  if (county) {
-    clauses.push('i.location_id IN (SELECT id FROM locations WHERE county = ?)')
-    values.push(county)
-  }
-  const maxPrice = params.get('maxPrice')
-  if (maxPrice !== null) {
-    clauses.push(`${status === 'active' ? currentPrice : displayPrice} <= ?`)
-    values.push(integer(maxPrice))
-  }
-  if (choice(['0', '1'], params.get('shipping'), '0') === '1') clauses.push('i.shipping_offered = 1')
-  for (const warning of new Set(params.getAll('warning'))) {
-    if (!(warningTags as readonly string[]).includes(warning)) throw new InvalidQuery()
-    clauses.push('EXISTS (SELECT 1 FROM json_each(i.warning_tags) WHERE value = ?)')
-    values.push(warning)
-  }
-  return { where: clauses.join(' AND '), values }
-}
 
 function readCursor(encoded: string, sort: FeedSort): [number, number] {
   if (encoded.length > 100) throw new InvalidQuery()

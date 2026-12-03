@@ -1,0 +1,9 @@
+# Leave the Gmail values empty for console mail on localhost.
+GMAIL_USER=
+GMAIL_APP_PASSWORD=
+
+# Comma-separated addresses. An empty list is open only in local mode.
+INVITED_EMAILS=
+
+# Set the HTTPS origin for cloud links, for example https://auction.example.test
+PUBLIC_URL=

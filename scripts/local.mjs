@@ -128,7 +128,7 @@ async function schedule(origin, signal) {
   for (;;) {
     const started = Date.now()
     try {
-      const response = await fetch(`${origin}/cdn-cgi/handler/scheduled`, { method: 'POST', redirect: 'error', signal })
+      const response = await fetch(`${origin}/cdn-cgi/handler/scheduled`, { method: 'POST', headers: { Origin: origin }, redirect: 'error', signal })
       await response.body?.cancel()
       if (!response.ok || response.headers.get('content-type')?.includes('text/html')) {
         throw new Error(`unexpected response (HTTP ${response.status})`)
@@ -163,7 +163,8 @@ async function main() {
   await run(vite, ['build'])
 
   const server = run(wrangler, ['dev', ...local, '--ip', '127.0.0.1', '--port', String(port),
-    '--test-scheduled', '--show-interactive-dev-session=false', '--var', `LOCAL_SYNC:${values['no-sync'] ? '0' : '1'}`], { env })
+    '--test-scheduled', '--show-interactive-dev-session=false', '--var', 'LOCAL_SYNC:1',
+    '--var', `LOCAL_PORT:${port}`, '--var', `LOCAL_NO_SCRAPE:${values['no-sync'] ? '1' : '0'}`], { env })
   try {
     if (values['no-sync']) await server
     else await Promise.race([server, schedule(`http://127.0.0.1:${port}`, stop.signal)])

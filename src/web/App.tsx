@@ -1,0 +1,99 @@
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { AccountPanel, accountRequest, Login } from './Account'
+import { Feed } from './Feed'
+import { locale, type Language } from './i18n'
+import { fetchJson, navigate, useParams } from './navigation'
+
+interface Session { browseOpen: boolean; account: { email: string; language: Language } | null }
+const colours = '(prefers-color-scheme: dark)'
+const sessionKey = ['session']
+const fragmentToken = () => new URLSearchParams(location.hash.slice(1)).get('login')
+
+export function App() {
+  const params = useParams()
+  const queries = useQueryClient()
+  const session = useQuery({
+    queryKey: sessionKey, staleTime: 30_000,
+    queryFn: ({ signal }) => fetchJson<Session>('/api/auth/session', signal),
+  })
+  const account = session.data?.account
+  const requested = params.get('lang')
+  const language = requested === 'en' || requested === 'sv' ? requested : account?.language ?? 'sv'
+  const local = useMemo(() => locale(language), [language])
+  const { t } = local
+  const [systemDark, setSystemDark] = useState(() => matchMedia(colours).matches)
+  const [token, setToken] = useState(fragmentToken)
+  const [preferenceError, setPreferenceError] = useState(false)
+  const theme = params.get('theme')
+  const dark = theme === null ? systemDark : theme === 'dark'
+  useEffect(() => {
+    const media = matchMedia(colours)
+    const update = (event: MediaQueryListEvent) => setSystemDark(event.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    document.documentElement.lang = language
+    document.title = t('heading')
+  }, [dark, language, t])
+  useEffect(() => {
+    const readFragment = () => {
+      const value = fragmentToken()
+      if (!value) return
+      setToken(value)
+      history.replaceState(history.state, '', location.pathname + location.search)
+    }
+    readFragment()
+    window.addEventListener('hashchange', readFragment)
+    return () => window.removeEventListener('hashchange', readFragment)
+  }, [])
+  useEffect(() => {
+    const expired = () => { void queries.invalidateQueries({ queryKey: sessionKey }) }
+    window.addEventListener('session-expired', expired)
+    return () => window.removeEventListener('session-expired', expired)
+  }, [queries])
+  const setLanguage = async (value: Language) => {
+    navigate({ lang: value }, true)
+    setPreferenceError(false)
+    if (!account || value === account.language) return
+    try {
+      await accountRequest('account/language', 'PATCH', { language: value })
+      await queries.invalidateQueries({ queryKey: sessionKey })
+    } catch { setPreferenceError(true) }
+  }
+  const accountPage = params.has('account')
+  const signInPage = Boolean(token || params.has('login') || (!account && (accountPage || !session.data?.browseOpen)))
+  const header = <header className="site-header">
+    <div className="brand"><div className="brand-icon" aria-hidden="true"><i /><i /><i /></div>{t('brand')}</div>
+    <div className="preferences">
+      {!signInPage && !accountPage && <button className="text-button account-nav" type="button"
+        onClick={() => navigate(account ? { account: 'list' } : { login: '1' })}>{t(account ? 'savedSearches' : 'signIn')}</button>}
+      <div className="language" role="group" aria-label={t('language')}>
+        {(['sv', 'en'] as const).map(value => <button key={value} type="button" aria-label={t(value)} title={t(value)}
+          aria-pressed={language === value} onClick={() => void setLanguage(value)}>{value.toUpperCase()}</button>)}
+      </div>
+      <button type="button" className="icon-button theme" title={t(dark ? 'light' : 'dark')} aria-label={t(dark ? 'light' : 'dark')}
+        onClick={() => navigate({ theme: dark ? 'light' : 'dark' }, true)}>{dark ? '☼' : '◐'}</button>
+    </div>
+  </header>
+  const pageHeader = <>{header}{preferenceError && <p className="account-error" role="alert">{t('account_error')}</p>}</>
+  if (session.data && !signInPage && !accountPage) return <Feed language={language} local={local} header={pageHeader} />
+  return <main className="container">
+    {pageHeader}
+    {session.isPending ? <p className="notice" role="status">{t('loading')}</p>
+      : session.isError ? <p className="notice" role="alert">{t('account_error')}{' '}
+        <button className="text-button" onClick={() => void session.refetch()}>{t('retry')}</button>
+      </p> : signInPage ? <Login token={token} onToken={setToken} language={language} local={local}
+        browseOpen={Boolean(session.data?.browseOpen)} onSignIn={async () => {
+          await queries.invalidateQueries({ queryKey: sessionKey })
+          navigate({ login: null }, true)
+        }} /> : account && <AccountPanel email={account.email} local={local} onSignOut={async () => {
+        await accountRequest('auth/logout', 'POST')
+        queries.setQueryData<Session>(sessionKey, current => current && { ...current, account: null })
+        queries.removeQueries({ predicate: query => query.queryKey[0] !== sessionKey[0] })
+        navigate({ account: null, login: null }, true)
+      }} />}
+  </main>
+}

@@ -1,9 +1,15 @@
 const playstation5 = /(?<![\p{L}\p{N}])(?:playstation\s*5|ps5)(?![\p{L}\p{N}])/gu
 const playstation5Spellings = ['playstation 5', 'playstation5', 'ps5']
 
-export function normalizeSearchText(text: string): string {
+export const isShortTerm = (term: string) => [...term].length <= 2
+export const wholeWord = (term: string) => /^[\p{L}\p{M}\p{N}]+$/u.test(term)
+
+export function foldSearchText(text: string): string {
   return text.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ').trim()
-    .replace(playstation5, 'playstation 5')
+}
+
+export function normalizeSearchText(text: string): string {
+  return foldSearchText(text).replace(playstation5, 'playstation 5')
 }
 
 // The trigram index stores the original fields, including records from older crawls.

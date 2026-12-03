@@ -1,0 +1,220 @@
+import { useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { warningTags, type FeedFacets } from '../shared/feed'
+import { searchFromParams, searchParams, type SavedSearch, type SearchForm } from '../shared/savedSearch'
+import { FacetSelect } from './Feed'
+import type { Language, Locale, Message } from './i18n'
+import { fetchJson, navigate, useParams } from './navigation'
+
+export async function accountRequest<T>(path: string, method: string, body?: unknown): Promise<T> {
+  const response = await fetch(`/api/${path}`, {
+    method, ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  })
+  if (response.status === 401) window.dispatchEvent(new Event('session-expired'))
+  if (response.status === 204) return undefined as T
+  const data = await response.json<{ error?: string }>().catch(() => null)
+  if (!response.ok) throw new Error(data?.error ?? 'account_error')
+  return data as T
+}
+
+function message(error: unknown): Message {
+  const key = error instanceof Error ? error.message : ''
+  switch (key) {
+    case 'mail_unavailable': case 'mail_failed': case 'mail_limit': case 'search_limit':
+    case 'invalid_search': case 'invalid_link': return key
+    default: return 'account_error'
+  }
+}
+
+const searchFields = { name: 'searchName', q: 'searchWords', exclude: 'excludedWords' } as const
+
+export function Login({ token, onToken, onSignIn, language, browseOpen, local }: {
+  token: string | null; onToken: (token: string | null) => void; onSignIn: () => Promise<void>;
+  language: Language; browseOpen: boolean; local: Locale
+}) {
+  const { t } = local
+  const [email, setEmail] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [link, setLink] = useState<string>()
+  const [error, setError] = useState<Message>()
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setSent(false)
+    setLink(undefined)
+    setError(undefined)
+    try {
+      if (token) {
+        await accountRequest('auth/confirm', 'POST', { token })
+        await onSignIn()
+        onToken(null)
+      } else {
+        const result = await accountRequest<{ loginLink?: string }>('auth/request', 'POST', { email, language })
+        setLink(result.loginLink)
+        setSent(true)
+      }
+    } catch (failure) {
+      setError(message(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <section className="account-panel login-panel">
+    <h1>{t(token ? 'confirmSignIn' : 'signIn')}</h1>
+    {!token && <p>{t('inviteOnly')}</p>}
+    <form className="account-form" onSubmit={submit}>
+      {!token && <label className="field"><span>{t('emailAddress')}</span>
+        <input type="email" name="email" autoComplete="email" required maxLength={254} value={email}
+          onChange={event => setEmail(event.currentTarget.value)} />
+      </label>}
+      <button className="action" disabled={busy}>{t(token ? 'confirmSignIn' : 'sendLink')}</button>
+    </form>
+    {sent && <p role="status">{t('linkRequested')}</p>}
+    {link && <a className="text-button" href={link} onClick={event => {
+      event.preventDefault()
+      onToken(new URLSearchParams(new URL(link).hash.slice(1)).get('login'))
+      setLink(undefined)
+      setSent(false)
+    }}>{t('openLocalLink')}</a>}
+    {error && <p className="account-error" role="alert">{t(error)}</p>}
+    <div className="account-actions">
+      {token && <button className="text-button" onClick={() => { onToken(null); setError(undefined) }}>{t('requestAnother')}</button>}
+      {browseOpen && <button className="text-button" onClick={() => {
+        onToken(null)
+        navigate({ login: null, account: null })
+      }}>{t('backToFeed')}</button>}
+    </div>
+  </section>
+}
+
+function Editor({ value, facets, onSave, onClose, local }: {
+  value: SearchForm; facets?: FeedFacets; onSave: (form: SearchForm) => Promise<void>; onClose: () => void; local: Locale
+}) {
+  const { t } = local
+  const [draft, setDraft] = useState(value)
+  const [price, setPrice] = useState(value.maxPrice?.toString() ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<Message>()
+  const update = <K extends keyof SearchForm>(key: K, next: SearchForm[K]) => setDraft(previous => ({ ...previous, [key]: next }))
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError(undefined)
+    try { await onSave({ ...draft, maxPrice: price.length ? Number(price) : null }) }
+    catch (failure) { setError(message(failure)) }
+    finally { setBusy(false) }
+  }
+  return <form className="account-form account-editor" onSubmit={submit}>
+    <h2>{t('id' in value ? 'editSearch' : 'saveSearch')}</h2>
+    <p>{t('alertScope')}</p>
+    <div className="editor-fields">
+      {(['name', 'q', 'exclude'] as const).map(key => <label className="field" key={key}>
+        <span>{t(searchFields[key])}</span>
+        <input value={draft[key]} required={key === 'name'} maxLength={key === 'name' ? 80 : 200}
+          onChange={event => update(key, event.currentTarget.value)} />
+      </label>)}
+      <label className="field"><span>{t('maxPrice')}</span>
+        <input value={price} inputMode="numeric" pattern="[0-9]*" maxLength={12}
+          onChange={event => setPrice(event.currentTarget.value)} />
+      </label>
+      <FacetSelect label={t('category')} options={facets?.categories ?? []} value={draft.category}
+        fallback={t('anyCategory')} update={next => update('category', next)} />
+      <FacetSelect label={t('county')} options={facets?.counties ?? []} value={draft.county}
+        fallback={t('anyCounty')} update={next => update('county', next)} />
+    </div>
+    <label className="check"><input type="checkbox" checked={draft.shipping}
+      onChange={event => update('shipping', event.currentTarget.checked)} />{t('shippingOnly')}</label>
+    <fieldset><legend>{t('warnings')}</legend><div className="checks">{warningTags.map(tag => <label key={tag} className="check">
+      <input type="checkbox" checked={draft.warning.includes(tag)} onChange={event => update('warning', event.currentTarget.checked
+        ? [...draft.warning, tag] : draft.warning.filter(value => value !== tag))} />{t(tag)}
+    </label>)}</div></fieldset>
+    {error && <p className="account-error" role="alert">{t(error)}</p>}
+    <div className="account-actions">
+      <button className="action" disabled={busy}>{t('save')}</button>
+      <button className="text-button" type="button" onClick={onClose}>{t('cancel')}</button>
+    </div>
+  </form>
+}
+
+export function AccountPanel({ email, local, onSignOut }: { email: string; local: Locale; onSignOut: () => Promise<void> }) {
+  const { t } = local
+  const params = useParams()
+  const mode = params.get('account')
+  const queryClient = useQueryClient()
+  const [notice, setNotice] = useState<{ key: Message; error: boolean }>()
+  const [busy, setBusy] = useState(false)
+  const searches = useQuery({
+    queryKey: ['saved-searches', email],
+    queryFn: ({ signal }) => fetchJson<SavedSearch[]>('/api/account/searches', signal),
+  })
+  const chosen = searches.data?.find(search => String(search.id) === mode)
+  const draft = mode === 'new' ? searchFromParams(params) : chosen
+  const facets = useQuery({
+    queryKey: ['facets', 'all'], enabled: Boolean(draft), staleTime: 120_000,
+    queryFn: ({ signal }) => fetchJson<FeedFacets>('/api/facets?status=all', signal),
+  })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['saved-searches', email] })
+  const change = async (action: () => Promise<unknown>, success?: Message) => {
+    setNotice(undefined)
+    setBusy(true)
+    try {
+      await action()
+      if (success) setNotice({ key: success, error: false })
+    } catch (error) {
+      setNotice({ key: message(error), error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const saved = searches.data ?? []
+  return <section className="account-panel">
+    <div className="account-heading">
+      <div><h1>{t('savedSearches')}</h1><p>{email}</p></div>
+      <button type="button" className="text-button" onClick={() => navigate({ account: null, login: null })}>{t('backToFeed')}</button>
+    </div>
+    <div className="account-actions">
+      <button className="text-button" type="button" onClick={() => navigate({ account: 'new' })}>{t('saveSearch')}</button>
+      <button className="text-button" type="button" disabled={busy}
+        onClick={() => void change(() => accountRequest('account/test-mail', 'POST'), 'testMailSent')}>{t('sendTestMail')}</button>
+      <button className="text-button" type="button" disabled={busy}
+        onClick={() => void change(onSignOut)}>{t('signOut')}</button>
+    </div>
+    {notice && <p className={notice.error ? 'account-error' : ''} role={notice.error ? 'alert' : 'status'}>{t(notice.key)}</p>}
+    {draft && <Editor key={mode} value={draft} facets={facets.data} local={local}
+      onClose={() => navigate({ account: 'list' })} onSave={async value => {
+        await accountRequest(`account/searches${chosen ? `/${chosen.id}` : ''}`, chosen ? 'PUT' : 'POST', value)
+        await refresh()
+        navigate({ account: 'list' })
+      }} />}
+    {searches.isPending && <p role="status">{t('loading')}</p>}
+    {searches.isError && <p role="alert">{t('account_error')} <button className="text-button" onClick={() => void searches.refetch()}>{t('retry')}</button></p>}
+    {searches.data && !saved.length && !draft && <p>{t('noSavedSearches')}</p>}
+    {!!saved.length && <ul className="saved-searches">{saved.map(search => {
+      const feed = searchParams(search, true)
+      for (const key of ['lang', 'theme']) {
+        const value = params.get(key)
+        if (value) feed.set(key, value)
+      }
+      return <li key={search.id}>
+        <div><h2>{search.name}</h2><p>{[search.q, search.paused ? t('paused') : ''].filter(Boolean).join(' · ')}</p></div>
+        <div className="account-actions">
+          <a className="text-button" href={`/?${feed}`}>{t('viewMatches')}</a>
+          <button className="text-button" onClick={() => navigate({ account: String(search.id) })}>{t('editSearch')}</button>
+          <button className="text-button" disabled={busy} onClick={() => void change(async () => {
+            await accountRequest(`account/searches/${search.id}`, 'PATCH', { paused: !search.paused })
+            await refresh()
+          })}>{t(search.paused ? 'resume' : 'pause')}</button>
+          <button className="text-button" disabled={busy} onClick={() => {
+            if (!window.confirm(t('deleteSearchConfirm', { name: search.name }))) return
+            void change(async () => {
+              await accountRequest(`account/searches/${search.id}`, 'DELETE')
+              await refresh()
+              if (search.id === chosen?.id) navigate({ account: 'list' })
+            })
+          }}>{t('deleteSearch')}</button>
+        </div>
+      </li>
+    })}</ul>}
+  </section>
+}

@@ -5,7 +5,7 @@ import type { FeedPage } from '../src/shared/feed'
 import worker from '../src/worker'
 import { bindDatabase } from './database'
 
-const migrations = ['0001_init', '0002_ended_auctions', '0003_feed', '0004_item_outcome']
+const migrations = ['0001_init', '0002_ended_auctions', '0003_feed', '0004_item_outcome', '0006_accounts_alerts']
   .map(name => readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'))
 const thumbnail = 'https://pic09.auction2000.online/aukpic/kfm/round/4_1_thumb.jpg'
 let sqlite: DatabaseSync
@@ -43,7 +43,9 @@ beforeEach(() => {
 })
 afterEach(() => sqlite.close())
 
-const request = (path: string, method = 'GET') => worker.fetch(new Request(`https://worker.test${path}`, { method }), { DB: db }, {} as ExecutionContext)
+const request = (path: string, method = 'GET') => worker.fetch(new Request(`https://worker.test${path}`, {
+  method, headers: method === 'POST' ? { Origin: 'https://worker.test' } : {},
+}), { DB: db, LOCAL_SYNC: '1' }, {} as ExecutionContext)
 const search = async (filters: Record<string, string> = {}) => {
   const response = await request(`/api/items?${new URLSearchParams(filters)}`)
   expect(response.status).toBe(200)
@@ -57,11 +59,26 @@ it('matches aliases, partial words and short terms across title and description'
   }
   expect(ids(await search({ q: 'svart PS5' }))).toEqual([1])
   expect(ids(await search({ status: 'ended', q: 'tv konsol' }))).toEqual([3])
-  expect(ids(await search({ q: '5' }))).toEqual([1, 2])
+  expect(ids(await search({ status: 'all', q: '5' }))).toEqual([4])
   expect(ids(await search({ q: 'tv' }))).toEqual([2])
-  expect(ids(await search({ q: 'åt' }))).toEqual([2])
+  expect(ids(await search({ q: 'åt' }))).toEqual([])
   expect(ids(await search({ q: '" OR *' }))).toEqual([])
   expect(ids(await search({ q: '%' }))).toEqual([])
+})
+
+it('uses whole words for short terms in both pages and summaries, including exclusions', async () => {
+  sqlite.exec(`
+    UPDATE items SET title = 'Elcykel', description = 'TV, tv-bänk' WHERE id = 6;
+    UPDATE items SET description = 'Bredbildstv, TV2, å t' WHERE id = 5;
+    UPDATE items SET description = 'Mini_tv, ÅT!' WHERE id = 4;
+  `)
+  const matches = await search({ status: 'ended', q: 'TV', summary: '1' })
+  expect(new Set(ids(matches))).toEqual(new Set([3, 4, 6]))
+  expect(matches.summary?.count).toBe(3)
+  expect(ids(await search({ status: 'ended', q: 'åt' }))).toEqual([4])
+  expect(ids(await search({ status: 'ended', q: 't' }))).toEqual([5])
+  expect(ids(await search({ status: 'ended', q: 'cykel', exclude: 'tv' }))).toEqual([])
+  expect(ids(await search({ status: 'ended', q: 'cykel' }))).toEqual([6])
 })
 
 it('counts each outcome and summarizes only confirmed hammer prices', async () => {

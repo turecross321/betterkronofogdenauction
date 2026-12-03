@@ -30,3 +30,12 @@ it('filters by current effective price, category, county and distance', () => {
   expect(matchesQuery(item, { distance: { from: stockholm, maxKm: 700 } })).toBe(false)
   expect(matchesQuery({ ...item, location: null }, { distance: { from: stockholm, maxKm: 750 } })).toBe(false)
 })
+
+it('requires a whole word for single letters and two-letter terms', () => {
+  expect(matchesQuery({ ...item, title: 'Bredbildstv och TV2' }, { all: ['tv'] })).toBe(false)
+  expect(matchesQuery({ ...item, title: 'TV, tv-bänk' }, { all: ['tv'] })).toBe(true)
+  expect(matchesQuery({ ...item, title: 'TV, tv-bänk' }, { exclude: ['tv'] })).toBe(false)
+  expect(matchesQuery({ ...item, title: 'PS5' }, { all: ['5'] })).toBe(false)
+  expect(matchesQuery({ ...item, title: 'PlayStation5' }, { all: ['PS5'] })).toBe(true)
+  expect(matchesQuery({ ...item, title: 'Å-T' }, { all: ['å', 't'] })).toBe(true)
+})

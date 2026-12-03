@@ -1,4 +1,4 @@
-import { normalizeSearchText } from './searchText'
+import { foldSearchText, isShortTerm, normalizeSearchText } from './searchText'
 import type { ItemQuery, Point, SearchableItem } from './types'
 
 export function haversineKm(from: Point, to: Point): number {
@@ -12,10 +12,11 @@ export function haversineKm(from: Point, to: Point): number {
 const fold = (value: string) => value.normalize('NFC').toLowerCase()
 
 export function matchesQuery(item: SearchableItem, query: ItemQuery): boolean {
-  const text = [item.title, item.description, item.itemNumber, item.location?.address]
-    .map(value => normalizeSearchText(value ?? '')).join('\n')
+  const fields = [item.title, item.description, item.itemNumber, item.location?.address]
+  const text = fields.map(value => normalizeSearchText(value ?? '')).join('\n')
+  const words = new Set(foldSearchText(fields.join('\n')).match(/[\p{L}\p{M}\p{N}]+/gu))
   const terms = (words: string[] = []) => words.map(normalizeSearchText).filter(Boolean)
-  const includes = (word: string) => text.includes(word)
+  const includes = (word: string) => isShortTerm(word) ? words.has(word) : text.includes(word)
   const any = terms(query.any)
   if (!terms(query.all).every(includes) || (any.length > 0 && !any.some(includes))
     || terms(query.exclude).some(includes)) return false

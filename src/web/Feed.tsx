@@ -3,12 +3,11 @@ import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-q
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { defaultSort, sorts, statuses, warningTags, type FeedFacets, type FeedItem, type FeedPage,
   type FeedStatus, type SearchSummary, type SyncStatus } from '../shared/feed'
-import { locale, type Language, type Locale } from './i18n'
+import type { Language, Locale } from './i18n'
 import { LotCard, LotDialog } from './ItemView'
 import { fetchJson, navigate, readLocal, useParams, writeLocal } from './navigation'
 
 const visitKey = 'auction-feed-last-visit'
-const colours = '(prefers-color-scheme: dark)'
 
 function SearchBox({ value, t }: { value: string; t: Locale['t'] }) {
   const [draft, setDraft] = useState(value)
@@ -23,7 +22,8 @@ function SearchBox({ value, t }: { value: string; t: Locale['t'] }) {
   }}>
     <span className="search-icon" aria-hidden="true" />
     <input type="search" aria-label={t('search')} placeholder={t('searchPlaceholder')}
-      value={draft} maxLength={200} onChange={event => setDraft(event.currentTarget.value)} />
+      value={draft} maxLength={200} onChange={event => setDraft(event.currentTarget.value)}
+      onBlur={() => { if (draft.trim() !== value) navigate({ q: draft.trim() || null }, true) }} />
     {!!draft && <button className="icon-button" type="button" aria-label={t('clearSearch')} title={t('clearSearch')}
       onClick={() => { setDraft(''); navigate({ q: null }, true) }}>×</button>}
   </form>
@@ -40,7 +40,7 @@ function SearchField({ value, t }: { value: string; t: Locale['t'] }) {
   return <SearchBox key={epoch} value={value} t={t} />
 }
 
-function FacetSelect({ value, options, fallback, update, label }: {
+export function FacetSelect({ value, options, fallback, update, label }: {
   value: string; options: FeedFacets['categories']; fallback: string; update: (value: string) => void; label: string
 }) {
   return <label className="field"><span>{label}</span>
@@ -52,7 +52,7 @@ function FacetSelect({ value, options, fallback, update, label }: {
   </label>
 }
 
-const filterKeys = ['category', 'county', 'maxPrice', 'shipping', 'warning'] as const
+const filterKeys = ['category', 'county', 'maxPrice', 'shipping', 'warning', 'exclude'] as const
 
 function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSearchParams; t: Locale['t'] }) {
   const { data } = useQuery({
@@ -77,6 +77,11 @@ function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSea
       </label>
       <label className="check shipping"><input type="checkbox" checked={params.get('shipping') === '1'}
         onChange={event => navigate({ shipping: event.currentTarget.checked ? '1' : null })} />{t('shippingOnly')}</label>
+      <label className="field"><span>{t('excludedWords')}</span>
+        <input key={params.get('exclude') ?? ''} maxLength={200} defaultValue={params.get('exclude') ?? ''}
+          onBlur={event => navigate({ exclude: event.currentTarget.value.trim() || null })}
+          onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+      </label>
     </div>
     <div className="filter-bottom">
       <fieldset><legend>{t('warnings')}</legend>
@@ -164,25 +169,9 @@ function VirtualGrid({ items, locale, lastVisit, above, loadMore, canLoadMore }:
   </div>
 }
 
-export function Feed() {
+export function Feed({ language, local, header }: { language: Language; local: Locale; header: React.ReactNode }) {
   const params = useParams()
-  const language: Language = params.get('lang') === 'en' ? 'en' : 'sv'
-  const local = useMemo(() => locale(language), [language])
   const { t } = local
-  const [systemDark, setSystemDark] = useState(() => window.matchMedia(colours).matches)
-  const theme = params.get('theme')
-  const dark = theme === null ? systemDark : theme === 'dark'
-  useEffect(() => {
-    const media = window.matchMedia(colours)
-    const update = (event: MediaQueryListEvent) => setSystemDark(event.matches)
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [])
-  useLayoutEffect(() => {
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    document.documentElement.lang = language
-    document.title = t('heading')
-  }, [dark, language, t])
 
   const requestedStatus = params.get('status')
   const status = statuses.find(value => value === requestedStatus) ?? 'active'
@@ -233,17 +222,7 @@ export function Feed() {
   return <div className="shell">
     <main className="container">
       <div ref={above}>
-        <header className="site-header">
-          <div className="brand"><div className="brand-icon" aria-hidden="true"><i /><i /><i /></div>{t('brand')}</div>
-          <div className="preferences">
-            <div className="language" role="group" aria-label={t('language')}>
-              {(['sv', 'en'] as const).map(value => <button key={value} type="button" aria-label={t(value)} title={t(value)}
-                aria-pressed={language === value} onClick={() => navigate({ lang: value === 'sv' ? null : value }, true)}>{value.toUpperCase()}</button>)}
-            </div>
-            <button type="button" className="icon-button theme" title={t(dark ? 'light' : 'dark')} aria-label={t(dark ? 'light' : 'dark')}
-              onClick={() => navigate({ theme: dark ? 'light' : 'dark' }, true)}>{dark ? '☼' : '◐'}</button>
-          </div>
-        </header>
+        {header}
         <section className="hero">
           <h1>{t('heading')}</h1>
           <p>{t('intro')}</p>
@@ -265,12 +244,15 @@ export function Feed() {
             <SyncIndicator locale={local} />
             {summary && <Summary summary={summary} locale={local} showOutcomes={status !== 'active'} />}
           </div>
-          <label className="sort"><span>{t('sort')}</span>
-            <select value={sort} onChange={event => navigate({ sort: event.currentTarget.value })}>
-              {sorts.map(value => <option key={value} value={value}>{t(status === 'ended' && (value === 'price-asc' || value === 'price-desc')
-                ? (value === 'price-asc' ? 'soldPriceAscending' : 'soldPriceDescending') : value)}</option>)}
-            </select>
-          </label>
+          <div className="account-actions">
+            <button className="text-button" type="button" onClick={() => navigate({ account: 'new' })}>{t('saveSearch')}</button>
+            <label className="sort"><span>{t('sort')}</span>
+              <select value={sort} onChange={event => navigate({ sort: event.currentTarget.value })}>
+                {sorts.map(value => <option key={value} value={value}>{t(status === 'ended' && (value === 'price-asc' || value === 'price-desc')
+                  ? (value === 'price-asc' ? 'soldPriceAscending' : 'soldPriceDescending') : value)}</option>)}
+              </select>
+            </label>
+          </div>
         </div>
       </div>
       <VirtualGrid key={signature} items={items} locale={local} lastVisit={lastVisit}

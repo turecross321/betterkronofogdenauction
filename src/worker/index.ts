@@ -1,12 +1,38 @@
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { authApi, session, validOrigin, type App } from './api/auth'
 import { searchApi } from './api/search'
+import { searchesApi } from './api/searches'
+import { isLocal, isLoopback, type Env } from './environment'
+import { runAlerts } from './jobs/alerts'
 import { crawl } from './jobs/crawl'
 import { syncLive } from './jobs/syncLive'
 import { scrape, type Scrape } from './scraper/fetcher'
 
-interface Env { DB: D1Database; LOCAL_SYNC?: string }
+const app = new Hono<App>()
+app.use('*', async (c, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !validOrigin(c.env, c.req.raw)) {
+    return c.json({ error: 'invalid_origin' }, 403, { 'Cache-Control': 'no-store' })
+  }
+  await next()
+})
+app.use('/api/*', async (c, next) => {
+  const { pathname } = new URL(c.req.url)
+  const authRoute = pathname.startsWith('/api/auth/')
+  const accountRoute = pathname.startsWith('/api/account/')
+  if (!authRoute && (accountRoute || !isLocal(c.env))) {
+    const account = await session(c)
+    if (!account) return c.json({ error: 'sign_in_required' }, 401, { 'Cache-Control': 'no-store' })
+    c.set('account', account)
+  }
+  await next()
+  if (accountRoute || authRoute || !isLocal(c.env)) c.header('Cache-Control', 'no-store')
+})
+app.use('/api/auth/*', bodyLimit({ maxSize: 4096 }))
+app.use('/api/account/*', bodyLimit({ maxSize: 4096 }))
 
-const app = new Hono<{ Bindings: Env }>()
+app.route('/api/auth', authApi)
+app.route('/api/account', searchesApi)
 app.route('/api', searchApi)
 
 app.get('/api/status', async c => {
@@ -29,6 +55,12 @@ const pacedScrape: Scrape = async path => {
 
 let localTick: Promise<void> | undefined
 async function tick(env: Env, request: Scrape) {
+  try {
+    await runAlerts(env)
+  } catch (error) {
+    console.error('Alert job failed', error instanceof Error ? error.message : '')
+  }
+  if (isLocal(env) && env.LOCAL_NO_SCRAPE === '1') return
   // Crawl still gets its tick if a live request or D1 write fails.
   try {
     await syncLive(env.DB, request)
@@ -43,14 +75,14 @@ export default {
 } satisfies ExportedHandler<Env>
 
 function scheduled(env: Env) {
-  if (env.LOCAL_SYNC !== '1') return tick(env, scrape)
+  if (!isLocal(env)) return tick(env, scrape)
   localTick ??= tick(env, pacedScrape).finally(() => { localTick = undefined })
   return localTick
 }
 
 // Some Wrangler versions expose their native test trigger under a different URL.
 app.post('/cdn-cgi/handler/scheduled', async c => {
-  if (c.env.LOCAL_SYNC !== '1') return c.notFound()
+  if (!isLocal(c.env) || !isLoopback(new URL(c.req.url))) return c.notFound()
   await scheduled(c.env)
   return c.body(null, 204)
 })
