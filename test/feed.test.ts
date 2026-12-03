@@ -140,3 +140,22 @@ it('serves stored thumbnails, allows only the expected remote image host, and re
     viewing: { text: 'Onsdag' }, pickup: { text: 'Fredag' }, warnings: ['untested'],
   })
 })
+
+it('derives vehicle facts for existing rows in both API views', async () => {
+  sqlite.exec(`
+    INSERT INTO categories VALUES ('cars','Personbil/lätt lastbil',NULL), ('light','Lätt lastbil','cars');
+    UPDATE items SET title = 'VW Caddy', regnr = 'AER674', category_id = 'cars', leaf_category_id = 'light',
+      description = 'Drivmedel Diesel
+Växellåda Manuell
+Avläst mätarställning 18671 mil
+Första gången i trafik 2013-12-05' WHERE id = 1;
+  `)
+  const page = await search({ q: 'caddy' })
+  expect(page.items[0].vehicle).toMatchObject({
+    kind: 'car', searchName: 'Volkswagen Caddy', year: { value: 2013, source: 'registration' },
+    mileage: { value: 18_671, uncertain: false }, gearbox: 'manual', fuel: ['diesel'],
+  })
+  expect(page.items[0]).not.toHaveProperty('description')
+  expect(await (await request('/api/items/1')).json()).toMatchObject({ vehicle: page.items[0].vehicle })
+  expect((await search()).items.find(item => item.id === 2)?.vehicle).toBeNull()
+})

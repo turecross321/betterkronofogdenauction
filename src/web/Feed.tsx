@@ -7,7 +7,6 @@ import { locale, type Language, type Locale } from './i18n'
 import { LotCard, LotDialog } from './ItemView'
 import { fetchJson, navigate, readLocal, useParams, writeLocal } from './navigation'
 
-const hiddenKey = 'auction-feed-hidden'
 const visitKey = 'auction-feed-last-visit'
 const colours = '(prefers-color-scheme: dark)'
 
@@ -121,38 +120,14 @@ function SyncIndicator({ locale }: { locale: Locale }) {
   </p>
 }
 
-function useHidden() {
-  const [ids, setIds] = useState(() => {
-    const stored = readLocal<unknown>(hiddenKey, [])
-    return new Set<number>(Array.isArray(stored) ? stored.filter(id => Number.isSafeInteger(id)) : [])
-  })
-  const [undo, setUndo] = useState<number | null>(null)
-  useEffect(() => {
-    if (undo === null) return
-    const timer = setTimeout(() => setUndo(null), 6_000)
-    return () => clearTimeout(timer)
-  }, [undo])
-  function toggle(id: number) {
-    const next = new Set(ids)
-    if (next.delete(id)) setUndo(null)
-    else {
-      next.add(id)
-      setUndo(id)
-    }
-    setIds(next)
-    writeLocal(hiddenKey, [...next])
-  }
-  return { ids, undo, toggle }
-}
-
 function useVisit() {
   const [last] = useState(() => readLocal<number>(visitKey, 0))
   useEffect(() => { writeLocal(visitKey, Date.now()) }, [])
   return last
 }
 
-function VirtualGrid({ items, locale, hidden, lastVisit, above, loadMore, canLoadMore }: {
-  items: FeedItem[]; locale: Locale; hidden: ReturnType<typeof useHidden>; lastVisit: number;
+function VirtualGrid({ items, locale, lastVisit, above, loadMore, canLoadMore }: {
+  items: FeedItem[]; locale: Locale; lastVisit: number;
   above: React.RefObject<HTMLElement | null>; loadMore: () => void; canLoadMore: boolean
 }) {
   const list = useRef<HTMLDivElement>(null)
@@ -184,8 +159,7 @@ function VirtualGrid({ items, locale, hidden, lastVisit, above, loadMore, canLoa
     {virtualRows.map(row => <div key={row.key} className="lot-row" data-index={row.index} ref={grid.measureElement}
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, transform: `translateY(${row.start - top}px)` }}>
       {items.slice(row.index * columns, (row.index + 1) * columns).map(item => <LotCard key={item.id} item={item} locale={locale}
-        isNew={item.status === 'active' && lastVisit > 0 && item.firstSeen > lastVisit}
-        hidden={hidden.ids.has(item.id)} onHide={() => hidden.toggle(item.id)} />)}
+        isNew={item.status === 'active' && lastVisit > 0 && item.firstSeen > lastVisit} />)}
     </div>)}
   </div>
 }
@@ -216,10 +190,8 @@ export function Feed() {
   const search = params.get('q') ?? ''
   const numberOfFilters = filterKeys.reduce((count, key) => count + params.getAll(key).filter(Boolean).length, 0)
   const filtered = Boolean(search.trim() || numberOfFilters)
-  const showHidden = params.get('hidden') === '1'
   const showFilters = params.get('filters') === '1'
   const detail = params.get('item')
-  const hidden = useHidden()
   const lastVisit = useVisit()
   const above = useRef<HTMLDivElement>(null)
 
@@ -243,11 +215,11 @@ export function Feed() {
   const items = useMemo(() => {
     const seen = new Set<number>()
     return (query.data?.pages.flatMap(page => page.items) ?? []).filter(item => {
-      if (seen.has(item.id) || showHidden !== hidden.ids.has(item.id)) return false
+      if (seen.has(item.id)) return false
       seen.add(item.id)
       return true
     })
-  }, [query.data, showHidden, hidden.ids])
+  }, [query.data])
 
   const previous = useRef(signature)
   useLayoutEffect(() => {
@@ -255,7 +227,7 @@ export function Feed() {
     previous.current = signature
   }, [signature])
   const summary = query.data?.pages[0]?.summary
-  const canLoadMore = query.hasNextPage && !query.isFetching && !query.isFetchNextPageError && (!showHidden || items.length < hidden.ids.size)
+  const canLoadMore = query.hasNextPage && !query.isFetching && !query.isFetchNextPageError
   const busy = query.isPending || query.isFetchingNextPage
 
   return <div className="shell">
@@ -292,9 +264,6 @@ export function Feed() {
           <div className="results-text">
             <SyncIndicator locale={local} />
             {summary && <Summary summary={summary} locale={local} showOutcomes={status !== 'active'} />}
-            {(hidden.ids.size > 0 || showHidden) && <label className="check hidden-toggle"><input type="checkbox" checked={showHidden}
-              onChange={event => navigate({ hidden: event.currentTarget.checked ? '1' : null })} />
-              {t('showHidden', { count: hidden.ids.size })}</label>}
           </div>
           <label className="sort"><span>{t('sort')}</span>
             <select value={sort} onChange={event => navigate({ sort: event.currentTarget.value })}>
@@ -304,21 +273,18 @@ export function Feed() {
           </label>
         </div>
       </div>
-      <VirtualGrid key={`${signature}/${showHidden}`} items={items} locale={local} hidden={hidden} lastVisit={lastVisit}
+      <VirtualGrid key={signature} items={items} locale={local} lastVisit={lastVisit}
         above={above} canLoadMore={canLoadMore} loadMore={() => { void query.fetchNextPage() }} />
       {busy && <p className="notice" role="status">{t(query.isPending ? 'loading' : 'loadingMore')}</p>}
       {(query.isError && (!query.data || query.isFetchNextPageError)) && <div className="notice" role="alert">
         {t('feedError')} <button className="text-button" type="button" onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}>{t('retry')}</button>
       </div>}
       {!items.length && query.data && !busy && !canLoadMore && !query.isFetchNextPageError && <div className="notice empty">
-        <strong>{t(showHidden ? 'noHidden' : 'noLots')}</strong>
-        {!showHidden && <p>{t('noLotsHelp')}</p>}
+        <strong>{t('noLots')}</strong>
+        <p>{t('noLotsHelp')}</p>
       </div>}
       <footer className="footer"><p>{t('unofficial')}</p></footer>
     </main>
-    {hidden.undo !== null && <div className="toast" role="status">{t('hiddenNotice')}
-      <button className="text-button" type="button" onClick={() => hidden.toggle(hidden.undo!)}>{t('undo')}</button>
-    </div>}
     {detail && <LotDialog key={detail} id={detail} locale={local} language={language} />}
   </div>
 }

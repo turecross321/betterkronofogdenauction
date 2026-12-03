@@ -147,6 +147,27 @@ it('stops rechecking a lot when its outcome never becomes final', async () => {
   expect(item(id)).toMatchObject({ outcome: 'unknown', final_price: null })
 })
 
+it('queues legacy live closes through the migration and preserves an existing job', async () => {
+  const { id, job } = await closeFixtureLot('sold')
+  sqlite.exec(`
+    INSERT INTO items(id, auction_id, lot_number, ends_at, first_seen, status, outcome, final_price)
+    SELECT 10, auction_id, 10, 1000, 0, 'closed', 'unknown', NULL FROM items WHERE id = ${id}
+    UNION ALL SELECT 11, auction_id, 11, 1000, 0, 'closed', 'unknown', 4500 FROM items WHERE id = ${id}
+    UNION ALL SELECT 12, auction_id, 12, 1000, 0, 'closed', 'unsold', NULL FROM items WHERE id = ${id}
+    UNION ALL SELECT 13, auction_id, 13, 1000, 0, 'closed', 'unknown', NULL FROM items WHERE id = ${id};
+    INSERT INTO results(item_id, auction_id, final_price, closed_at)
+    SELECT id, auction_id, 500, 1000 FROM items WHERE id IN (10, 11, 12);
+  `)
+  const before = job()
+  const migration = readFileSync(new URL('../migrations/0005_queue_legacy_outcomes.sql', import.meta.url), 'utf8')
+  sqlite.exec(migration)
+  sqlite.exec(migration)
+  expect(job()).toEqual(before)
+  expect(sqlite.prepare("SELECT id, run_at FROM jobs WHERE kind = 'outcome' ORDER BY id").all()).toEqual([
+    { id: 'outcome:10', run_at: 1000 + OUTCOME_DELAY }, { id: `outcome:${id}`, run_at: clock + OUTCOME_DELAY },
+  ])
+})
+
 it('queues and crawls one job per tick and preserves records on a partial object list', async () => {
   expect(await sync()).toBe(true)
   const requests: string[] = []

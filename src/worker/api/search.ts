@@ -4,6 +4,7 @@ import { expectedUrl, IMAGE_ORIGIN } from '../../shared/links'
 import { ftsSearchPhrase, searchTerms } from '../../shared/searchText'
 import type { WarningTag } from '../../shared/description'
 import type { ItemEvent } from '../../shared/types'
+import { extractVehicleDetails } from '../../shared/vehicleDetails'
 import { objectPath, ORIGIN } from '../scraper/fetcher'
 
 const api = new Hono<{ Bindings: { DB: D1Database } }>()
@@ -104,18 +105,23 @@ function readCursor(encoded: string, sort: FeedSort): [number, number] {
   }
 }
 
-type CardRow = Omit<FeedItem, 'warnings'> & { warningTags: string; hasBlob: number }
+type CardRow = Omit<FeedItem, 'warnings' | 'vehicle'> & {
+  warningTags: string; hasBlob: number; description: string | null; rootCategory: string | null; leafCategory: string | null
+}
 const cardColumns = `i.id, i.lot_number AS lotNumber, i.title, i.first_seen AS firstSeen, i.ends_at AS endsAt,
   CASE WHEN i.status = 'closed' THEN 'ended' ELSE 'active' END AS status,
   CASE WHEN i.status = 'closed' THEN ${endedAt} END AS endedAt,
   ${outcome} AS outcome, ${finalPrice} AS finalPrice,
   i.bid, i.start_price AS startPrice, i.regnr, l.address, i.warning_tags AS warningTags, i.thumbnail_url AS thumbnailUrl,
+  i.description, root.name AS rootCategory, leaf.name AS leafCategory,
   EXISTS (SELECT 1 FROM thumbnails WHERE item_id = i.id) AS hasBlob`
+const categoryJoins = 'LEFT JOIN categories root ON root.id = i.category_id LEFT JOIN categories leaf ON leaf.id = i.leaf_category_id'
 
-function card({ warningTags: encodedWarnings, hasBlob, thumbnailUrl, ...row }: CardRow): FeedItem {
+function card({ warningTags: encodedWarnings, hasBlob, thumbnailUrl, description, rootCategory, leafCategory, ...row }: CardRow): FeedItem {
   const warnings = (JSON.parse(encodedWarnings) as WarningTag[]).filter(tag => warningTags.includes(tag))
   return {
     ...row, warnings,
+    vehicle: extractVehicleDetails(row.title, description, [rootCategory, leafCategory], row.regnr),
     thumbnailUrl: hasBlob || expectedUrl(thumbnailUrl, IMAGE_ORIGIN) ? `/api/items/${row.id}/thumbnail` : null,
   }
 }
@@ -171,7 +177,7 @@ api.get('/items', async c => {
         WHERE ${filter.where} ${seek} ORDER BY ${order} LIMIT ?
       )
       SELECT ${cardColumns}, page.sortKey FROM page JOIN items i ON i.id = page.id
-      LEFT JOIN locations l ON l.id = i.location_id ${resultsJoin}
+      LEFT JOIN locations l ON l.id = i.location_id ${resultsJoin} ${categoryJoins}
       ORDER BY page.sortKey ${direction}, i.id ${direction}
     `).bind(...binds, limit + 1).all<CardRow & { sortKey: number }>(),
     params.get('summary') === '1' ? summarize(db, filter) : null,
@@ -207,7 +213,7 @@ api.get('/facets', async c => {
 })
 
 type DetailRow = CardRow & {
-  auctionId: string; description: string | null; itemNumber: string | null; images: string
+  auctionId: string; itemNumber: string | null; images: string
   categoryId: string | null; leafCategoryId: string | null; county: string | null
   viewing: string | null; pickup: string | null; fees: string | null
   shippingNote: string | null; shippingOffered: number | null
@@ -216,17 +222,18 @@ const itemEvent = (json: string | null): ItemEvent | null => json === null ? nul
 
 api.get('/items/:id', async c => {
   const value = await c.env.DB.prepare(`
-    SELECT ${cardColumns}, i.auction_id AS auctionId, i.description, i.item_number AS itemNumber,
+    SELECT ${cardColumns}, i.auction_id AS auctionId, i.item_number AS itemNumber,
       i.category_id AS categoryId, i.leaf_category_id AS leafCategoryId, l.county, i.viewing, i.pickup, i.fees,
       i.shipping_note AS shippingNote, i.shipping_offered AS shippingOffered,
       (SELECT json_group_array(url ORDER BY position) FROM item_images WHERE item_id = i.id) AS images
-    FROM items i LEFT JOIN locations l ON l.id = i.location_id ${resultsJoin} WHERE i.id = ? AND ${visible}
+    FROM items i LEFT JOIN locations l ON l.id = i.location_id ${resultsJoin} ${categoryJoins}
+    WHERE i.id = ? AND ${visible}
   `).bind(integer(c.req.param('id'))).first<DetailRow>()
   if (!value) return c.notFound()
-  const { auctionId, description, itemNumber, images, categoryId, leafCategoryId, county, viewing, pickup, fees,
+  const { auctionId, itemNumber, images, categoryId, leafCategoryId, county, viewing, pickup, fees,
     shippingNote, shippingOffered, ...row } = value
   const detail: FeedDetail = {
-    ...card(row), description, itemNumber, fees, shippingNote,
+    ...card(row), description: row.description, itemNumber, fees, shippingNote,
     categoryIds: [...new Set([categoryId, leafCategoryId].filter(id => id !== null))],
     location: row.address === null ? null : { address: row.address, county },
     shippingOffered: shippingOffered === null ? null : Boolean(shippingOffered),

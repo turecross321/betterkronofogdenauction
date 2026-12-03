@@ -16,9 +16,10 @@
   --warning: #70480e;
   --warning-bg: #fff0c8;
   --sold: #125537;
-  --sold-bg: #d3f0dc;
+  --sold-bg: #13603a;
   --unsold: #8d2530;
-  --unsold-bg: #f9dce0;
+  --unsold-bg: #a02b3b;
+  --unknown-badge-bg: #7d480c;
   --shadow: 0 2px 6px #152c1c0c;
   font-family: Inter, Geist, 'Segoe UI', system-ui, sans-serif;
   font-synthesis: none;
@@ -42,9 +43,10 @@
   --warning: #f2cf89;
   --warning-bg: #413421;
   --sold: #b7f4ce;
-  --sold-bg: #1b4932;
+  --sold-bg: #176942;
   --unsold: #ffd1d6;
-  --unsold-bg: #642b35;
+  --unsold-bg: #a33145;
+  --unknown-badge-bg: #8d510e;
   --shadow: 0 2px 6px #0003;
 }
 
@@ -135,13 +137,12 @@ select {
 .timing { display: inline-block; color: var(--ink); background: var(--panel); border-radius: 6px; padding: 4px 8px; font-size: .875rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .timing.active { color: var(--ink); background: var(--accent-soft); }
 .lot-image :is(.timing, .outcome-badge) { position: absolute; bottom: 8px; left: 8px; max-width: calc(100% - 16px); }
-.outcome-badge { display: inline-block; padding: 5px 8px; border-radius: 6px; font-size: .79rem; line-height: 1.2; font-weight: 800; text-transform: uppercase; }
-.outcome-badge.sold { color: var(--sold); background: var(--sold-bg); }
-.outcome-badge.unsold { color: var(--unsold); background: var(--unsold-bg); }
-.outcome-badge.unknown { color: var(--warning); background: var(--warning-bg); }
+.outcome-badge { display: inline-block; padding: 7px 10px; border-radius: 7px; color: #fff; font-size: .98rem; line-height: 1.15; font-weight: 850; text-transform: uppercase; box-shadow: 0 1px 5px #0005; overflow-wrap: anywhere; }
+.outcome-badge.sold { background: var(--sold-bg); }
+.outcome-badge.unsold { background: var(--unsold-bg); }
+.outcome-badge.unknown { background: var(--unknown-badge-bg); }
 [data-outcome='unsold'] :is(.lot-image, .detail-photo, .photo-strip) img { filter: grayscale(1); opacity: .58; }
-.hide-lot { position: absolute; inset: 7px 7px auto auto; width: 34px; height: 34px; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); }
-.card-warning { position: absolute; top: 10px; left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 56px); border-radius: 6px; background: var(--warning-bg); color: var(--warning); padding: 3px 6px; font-size: .8rem; font-weight: 650; pointer-events: none; }
+.card-warning { position: absolute; top: 10px; left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 16px); border-radius: 6px; background: var(--warning-bg); color: var(--warning); padding: 3px 6px; font-size: .8rem; font-weight: 650; pointer-events: none; }
 .lot-text { display: flex; flex: 1; flex-direction: column; padding: 12px 13px; }
 .lot-text h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; font-size: clamp(.95rem, 1.6vw, 1.08rem); line-height: 1.25; min-height: 2.5em; letter-spacing: -.02em; font-weight: 700; overflow-wrap: anywhere; }
 .address, .ended-date { color: var(--muted); font-size: .875rem; }
@@ -152,10 +153,17 @@ select {
 .price span { color: var(--muted); font-size: .875rem; }
 .price strong { font-size: 1.08rem; line-height: 1.15; font-weight: 730; }
 .price.hammer-price strong { color: var(--sold); font-size: 1.25rem; }
+.unsold-price strong { color: var(--unsold); }
+.vehicle-specs { margin-top: 6px; color: var(--muted); font-size: .8rem; line-height: 1.35; overflow-wrap: anywhere; }
+.vehicle-alert { display: inline-block; margin-top: 4px; padding: 2px 6px; border-radius: 5px; background: var(--warning-bg); color: var(--warning); font-weight: 700; }
 .car-info { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); background: var(--accent-soft); font-size: .875rem; }
 .car-info:hover, .car-info:focus-visible { border-color: var(--accent); }
 .car-info span { font-size: .75rem; white-space: nowrap; }
-.lot > .car-info { margin: 0 10px 10px; }
+.blocket-car { border-color: var(--accent); color: var(--on-accent); background: var(--accent); font-weight: 700; }
+.blocket-car:hover { background: var(--accent-hover); }
+.lot-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 10px 10px; }
+.lot-actions:empty { display: none; }
+.lot-actions .car-info { flex: 1 1 auto; }
 .new-badge { flex: none; border-radius: 6px; background: var(--accent-soft); padding: 2px 6px; font-size: .8rem; font-weight: 650; }
 
 .notice { margin: 0; padding: 35px 20px; text-align: center; color: var(--muted); }
@@ -168,7 +176,6 @@ select {
 .sync-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--muted); vertical-align: 1px; }
 .sync-dot.ok { background: var(--accent); }
 .sync-dot.issue { background: var(--warning); }
-.toast { z-index: 1; display: flex; align-items: center; gap: 12px; position: fixed; bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; translate: -50%; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 5px 24px #0003; padding: 6px 12px; white-space: nowrap; }
 
 html:has(dialog[open]) { overflow: hidden; }
 .detail-dialog { margin: auto; max-width: min(900px, calc(100% - 36px)); max-height: min(88dvh, 930px); width: 100%; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 17px; overscroll-behavior: contain; }
@@ -180,6 +187,9 @@ html:has(dialog[open]) { overflow: hidden; }
 .detail-heading { padding-top: 24px; }
 .detail-status, .detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .detail-actions { margin-top: 12px; }
+.registry-feedback { color: var(--muted); font-size: .875rem; }
+.registry-feedback:not(:empty) { margin-top: 7px; }
+.registry-feedback code { color: var(--ink); user-select: all; }
 .detail-heading h2 { font-size: clamp(1.35rem, 3vw, 2rem); line-height: 1.12; letter-spacing: -.04em; font-weight: 740; margin: 10px 0 5px; overflow-wrap: anywhere; }
 .detail-heading .price { margin-block: 15px; }
 .detail-heading .price strong { font-size: 1.3rem; }
@@ -198,6 +208,12 @@ html:has(dialog[open]) { overflow: hidden; }
 .detail-sections h3 { margin: 0 0 7px; font-size: 1.04rem; font-weight: 700; }
 .detail-sections p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-sections a { color: var(--accent); text-decoration: underline; text-underline-offset: .22em; }
+.vehicle-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px 14px; }
+.vehicle-facts dt { color: var(--muted); font-size: .85rem; }
+.vehicle-facts dd { font-weight: 650; }
+.vehicle-facts code { user-select: all; }
+.vehicle-name-editor { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+.vehicle-name-editor .field { flex: 1 1 220px; max-width: 430px; }
 .marketplaces a { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); text-decoration: none; }
 .marketplaces a:hover { background: var(--accent-soft); }
 

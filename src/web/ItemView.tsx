@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { FeedDetail, FeedItem } from '../shared/feed'
-import { AUCTION_ORIGIN, carInfoUrl, expectedUrl, IMAGE_ORIGIN } from '../shared/links'
+import { AUCTION_ORIGIN, expectedUrl, IMAGE_ORIGIN, isSwedishPlate, marketplaceLinks } from '../shared/links'
+import { cleanVehicleName } from '../shared/vehicleName'
 import type { Language, Locale, Message } from './i18n'
 import { fetchJson, navigate, updatedUrl } from './navigation'
+import { CarBlocketButton, CardVehicleActions, CarInfoButton, readVehicleName, RegistryButton, saveVehicleName,
+  VehicleFacts, VehicleSpecs } from './VehicleView'
 
 let now = Date.now()
 let timer: ReturnType<typeof setInterval> | undefined
@@ -54,6 +57,7 @@ function Price({ item, locale }: { item: FeedItem; locale: Locale }) {
   const { t, money } = locale
   const hasBid = item.bid !== null && item.bid > 0
   if (item.status === 'ended') {
+    if (item.outcome === 'unsold') return <div className="price unsold-price"><strong>{t('unsold')}</strong></div>
     if (item.outcome === 'sold') return <div className="price hammer-price">
       {item.finalPrice === null ? <span>{t('priceUnknown')}</span> : <>
         <span>{t('finalPrice')}</span><strong>{money(item.finalPrice)}</strong>
@@ -73,13 +77,6 @@ function OutcomeBadge({ outcome, locale }: { outcome: FeedItem['outcome']; local
   return <span className={`outcome-badge ${outcome}`}>{locale.t(message[outcome])}</span>
 }
 
-function CarInfoButton({ plate }: { plate: FeedItem['regnr'] }) {
-  const url = carInfoUrl(plate)
-  return url && <a className="car-info" href={url} target="_blank" rel="noreferrer">
-    <strong>{plate}</strong> <span>car.info ↗</span>
-  </a>
-}
-
 function Image({ src, fallback, eager, locale }: { src: string | null; fallback?: string | null; eager?: boolean; locale: Locale }) {
   const [failed, setFailed] = useState<string[]>([])
   const url = [src, fallback].find(candidate => candidate && !failed.includes(candidate))
@@ -88,8 +85,8 @@ function Image({ src, fallback, eager, locale }: { src: string | null; fallback?
     onError={() => setFailed(previous => [...previous, url])} />
 }
 
-export function LotCard({ item, locale, isNew, hidden, onHide }: {
-  item: FeedItem; locale: Locale; isNew: boolean; hidden: boolean; onHide: () => void
+export function LotCard({ item, locale, isNew }: {
+  item: FeedItem; locale: Locale; isNew: boolean
 }) {
   const { t } = locale
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -109,6 +106,7 @@ export function LotCard({ item, locale, isNew, hidden, onHide }: {
         <h2>{itemTitle(item, locale)}</h2>
         {item.address && <div className="address" title={item.address}>{item.address}</div>}
         {item.status === 'ended' && <div className="ended-date"><Timing item={item} locale={locale} /></div>}
+        {item.vehicle && <VehicleSpecs vehicle={item.vehicle} locale={locale} />}
         <div className="price-row">
           <Price item={item} locale={locale} />
           {isNew && <span className="new-badge" title={t('new')}>
@@ -117,28 +115,29 @@ export function LotCard({ item, locale, isNew, hidden, onHide }: {
         </div>
       </div>
     </a>
-    <CarInfoButton plate={item.regnr} />
-    <button className="hide-lot icon-button" type="button" title={t(hidden ? 'restore' : 'hide')}
-      aria-label={t(hidden ? 'restore' : 'hide')} onClick={onHide}>{hidden ? '↶' : '×'}</button>
+    <CardVehicleActions item={item} />
     {item.warnings.length > 0 && <div className="card-warning" title={item.warnings.map(tag => t(tag)).join(', ')}>
       {t(item.warnings[0])}{item.warnings.length > 1 && <span aria-hidden="true"> +{item.warnings.length - 1}</span>}
     </div>}
   </article>
 }
 
-function marketplaceLinks(title: string, language: Language): [Message, string][] {
-  const query = encodeURIComponent(title)
-  return [
-    ['tradera', `https://www.tradera.com/search?q=${query}`],
-    ['blocket', `https://www.blocket.se/annonser/hela_sverige?q=${query}`],
-    ['prisjakt', `https://www.prisjakt.nu/search?search=${query}`],
-    ['auctionet', `https://auctionet.com/${language}/search?q=${query}`],
-  ]
-}
-
 function Detail({ item, locale, language }: { item: FeedDetail; locale: Locale; language: Language }) {
   const { t } = locale
   const [selected, setSelected] = useState(0)
+  const [nameDraft, setNameDraft] = useState<string | null>(() => item.vehicle ? readVehicleName(item.id) : null)
+  const [registryFeedback, setRegistryFeedback] = useState<'plateCopied' | 'plateCopyFailed' | null>(null)
+  const car = item.vehicle?.kind === 'car'
+  const year = item.vehicle?.year?.value ?? null
+  const searchName = item.vehicle
+    ? nameDraft === null ? item.vehicle.searchName : cleanVehicleName(nameDraft, item.regnr)
+    : item.title
+  const links = searchName ? marketplaceLinks(searchName, language, car, year) : []
+  const plate = isSwedishPlate(item.regnr) ? item.regnr : null
+  function editName(value: string | null) {
+    setNameDraft(value)
+    saveVehicleName(item.id, value ? cleanVehicleName(value, item.regnr) || null : null)
+  }
   const images = item.images.flatMap(src => expectedUrl(src, IMAGE_ORIGIN) ?? [])
   const auction = expectedUrl(item.url, AUCTION_ORIGIN)
   const photo = (number: number) => t('photo', { number: number + 1, total: images.length })
@@ -146,6 +145,17 @@ function Detail({ item, locale, language }: { item: FeedDetail; locale: Locale; 
     ['description', item.description], ['viewing', item.viewing?.text ?? null], ['pickup', item.pickup?.text ?? null],
     ['fees', item.fees], ['shipping', item.shippingNote ?? (item.shippingOffered ? t('shippingOnly') : null)],
   ]
+  const searchSection = (item.vehicle || links.length > 0) && <section><h3>{t('relatedSearch')}</h3>
+    {item.vehicle && <div className="vehicle-name-editor">
+      <label className="field">{t('carSearchName')}
+        <input type="text" value={nameDraft ?? item.vehicle.searchName} maxLength={160}
+          onChange={event => editName(event.currentTarget.value)} />
+      </label>
+      {nameDraft !== null && <button className="text-button" type="button" onClick={() => editName(null)}>{t('resetCarSearchName')}</button>}
+    </div>}
+    <div className="marketplaces">{links.filter(([label]) => label !== 'blocket' || !car).map(([label, url]) =>
+      <a key={label} href={url} target="_blank" rel="noreferrer">{t(label)}</a>)}</div>
+  </section>
 
   return <>
     <div className="detail-top">
@@ -172,15 +182,19 @@ function Detail({ item, locale, language }: { item: FeedDetail; locale: Locale; 
             {t(item.status === 'active' ? 'bidButton' : 'officialPage')}
           </a>}
           <CarInfoButton plate={item.regnr} />
+          {car && searchName && <CarBlocketButton name={searchName} year={year} />}
+          {item.vehicle && plate && <RegistryButton plate={plate} locale={locale} onResult={setRegistryFeedback} />}
         </div>
+        <p className="registry-feedback" role="status">{registryFeedback && <>
+          {t(registryFeedback)} {registryFeedback === 'plateCopyFailed' && <code>{plate}</code>}
+        </>}</p>
       </div>
     </div>
     <div className="detail-sections">
+      {item.vehicle && <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />}
+      {item.vehicle && searchSection}
       {sections.map(([key, value]) => value && <section key={key}><h3>{t(key)}</h3><p>{value}</p></section>)}
-      {item.title && <section><h3>{t('relatedSearch')}</h3>
-        <div className="marketplaces">{marketplaceLinks(item.title, language).map(([label, url]) =>
-          <a key={label} href={url} target="_blank" rel="noreferrer">{t(label)}</a>)}</div>
-      </section>}
+      {!item.vehicle && searchSection}
     </div>
   </>
 }

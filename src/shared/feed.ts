@@ -1,5 +1,6 @@
 import type { WarningTag } from './description'
 import type { ItemEvent, ItemOutcome } from './types'
+import type { VehicleDetails } from './vehicleDetails'
 
 export const statuses = ['active', 'ended', 'all'] as const
 export const sorts = ['ending', 'newest', 'price-asc', 'price-desc', 'bid', 'recently-ended'] as const
@@ -22,6 +23,7 @@ export interface FeedItem {
   startPrice: number | null
   finalPrice: number | null
   regnr: string | null
+  vehicle: VehicleDetails | null
   address: string | null
   warnings: WarningTag[]
   thumbnailUrl: string | null
