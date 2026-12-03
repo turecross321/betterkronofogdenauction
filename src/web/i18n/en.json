@@ -153,7 +153,7 @@
   "confirmSignIn": "Confirm sign-in",
   "emailAddress": "Email address",
   "sendLink": "Send sign-in link",
-  "linkRequested": "If the address is invited, a sign-in link will arrive shortly.",
+  "linkRequested": "You will soon get an email with a sign-in link. Check your spam folder too.",
   "openLocalLink": "Open local sign-in link",
   "requestAnother": "Request another link",
   "backToFeed": "Back to feed",

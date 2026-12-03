@@ -153,7 +153,7 @@
   "confirmSignIn": "Bekräfta inloggningen",
   "emailAddress": "Mejladress",
   "sendLink": "Skicka inloggningslänk",
-  "linkRequested": "Om adressen är inbjuden får du snart en inloggningslänk.",
+  "linkRequested": "Du får snart ett mejl med en inloggningslänk. Kontrollera även skräpposten.",
   "openLocalLink": "Öppna lokal inloggningslänk",
   "requestAnother": "Be om en ny länk",
   "backToFeed": "Tillbaka till flödet",
