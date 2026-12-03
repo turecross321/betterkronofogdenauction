@@ -479,8 +479,11 @@ html:has(dialog[open]) { overflow: hidden; }
 .distance-filter .distance-filter-help { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .distance-filter-help small { flex-basis: 100%; }
 
-/* Vehicle details sit above the price so they are visible as soon as a car is opened. */
-.vehicle-summary { margin-top: 14px; display: grid; gap: 10px; }
+/* Vehicle details use the full width of the dialog, directly above the pickup information. */
+.vehicle-summary { display: grid; gap: 10px; }
+.vehicle-summary h3 { margin: 0; }
+.detail-sections .vehicle-overview { border: 0; padding: 0; margin: 0; }
+.detail-sections .vehicle-links a { text-decoration: none; }
 .vehicle-overview { display: grid; gap: 10px; }
 .vehicle-stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, auto); justify-content: stretch; border-block: 1px solid var(--line); padding-block: 10px; }
 .vehicle-stats > div { min-width: 0; padding-inline: 8px; text-align: center; }
@@ -490,8 +493,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .vehicle-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--muted); font-size: .85rem; }
 .vehicle-notes .vehicle-alert { margin: 0; }
 .plate { padding: 2px 8px; border: 2px solid #1b1b1b; border-radius: 5px; background: #fff; color: #111; font-weight: 800; letter-spacing: .08em; user-select: all; }
-.vehicle-links { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, auto); gap: 6px; }
+.vehicle-links { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, auto); justify-content: stretch; gap: 6px; }
 .vehicle-links .car-info { min-height: 40px; padding: 6px 10px; background: transparent; border-color: var(--line); color: var(--accent); font-size: .82rem; font-weight: 650; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vehicle-links .car-info:hover { background: var(--accent-soft); }
 .vehicle-summary .registry-feedback:empty { display: none; }
-@media (max-width: 599px) { .detail-gallery:has(+ .detail-heading .vehicle-summary) .detail-photo { height: 180px; } }

@@ -238,17 +238,6 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
         {(item.pickupAddress ?? item.address) && <p className="address">{item.pickupAddress ?? item.address}</p>}
         {distance && <p className="distance">{distance}</p>}
         {item.warnings.length > 0 && <ul className="warning-list">{item.warnings.map(tag => <li key={tag}>{t(tag)}</li>)}</ul>}
-        {item.vehicle && <div className="vehicle-summary">
-          <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />
-          <div className="vehicle-links">
-            {plate && <CarInfoButton plate={plate} compact />}
-            {car && searchName && <CarBlocketButton name={searchName} year={year} />}
-            {plate && <RegistryButton plate={plate} locale={locale} onResult={setRegistryFeedback} />}
-          </div>
-          <p className="registry-feedback" role="status">{registryFeedback && <>
-            {t(registryFeedback)} {registryFeedback === 'plateCopyFailed' && <code>{plate}</code>}
-          </>}</p>
-        </div>}
         <Price item={item} locale={locale} />
         <ValuationBox item={item} locale={locale} />
         {account && item.status === 'active' && <FavoriteMax id={item.id} account={account} local={locale} />}
@@ -261,6 +250,18 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
       </div>
     </div>
     <div className="detail-sections">
+      {item.vehicle && <section className="vehicle-summary">
+        <h3>{t('vehicle')}</h3>
+        <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />
+        <div className="vehicle-links">
+          {plate && <CarInfoButton plate={plate} compact />}
+          {car && searchName && <CarBlocketButton name={searchName} year={year} />}
+          {plate && <RegistryButton plate={plate} locale={locale} onResult={setRegistryFeedback} />}
+        </div>
+        <p className="registry-feedback" role="status">{registryFeedback && <>
+          {t(registryFeedback)} {registryFeedback === 'plateCopyFailed' && <code>{plate}</code>}
+        </>}</p>
+      </section>}
       <PickupPlace item={item} locale={locale} />
       <CalendarDownloads item={item} local={locale} />
       {item.vehicle && searchSection}
