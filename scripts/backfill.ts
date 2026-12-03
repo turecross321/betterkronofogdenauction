@@ -1,12 +1,13 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { parseArgs } from 'node:util'
 import { normalizeSearchText } from '../src/shared/searchText.ts'
 import { parseAuctionList, type AuctionCatalogue } from '../src/worker/scraper/auctionList.ts'
 import { auctionPath, IMAGE_ORIGIN, objectPath } from '../src/worker/scraper/fetcher.ts'
 import { parseObjectDetail, stockholmTime } from '../src/worker/scraper/objectDetail.ts'
 import { parseEndedObjectList } from '../src/worker/scraper/objectList.ts'
 import { createBackfillSource, FIXTURE_DETAIL_LOT, FIXTURE_ROUND, writeAtomically } from './backfillSource.ts'
-import { auctionSql, itemSql } from './backfillSql.ts'
+import { auctionSql, itemSql, readExportedAuction } from './backfillSql.ts'
 import { parseEndResultPath, parseEndResultPdf } from './endResult.ts'
 
 type Source = Awaited<ReturnType<typeof createBackfillSource>>
@@ -104,17 +105,27 @@ async function backfillRound(source: Source, out: string, auction: AuctionCatalo
 }
 
 async function main(args: string[]): Promise<void> {
-  if (args.length > 1 || (args.length && args[0] !== '--offline')) {
-    throw new Error('Usage: npm run backfill -- [--offline]')
-  }
-  const offline = args.includes('--offline')
+  const { values } = parseArgs({ args, options: {
+    offline: { type: 'boolean' }, 'cache-only': { type: 'boolean' }, out: { type: 'string' },
+  } })
+  const offline = Boolean(values.offline)
+  const cacheOnly = Boolean(values['cache-only'])
+  if (offline && cacheOnly) throw new Error('Choose either --offline (fixtures) or --cache-only (saved live responses)')
   const root = join('.backfill', offline ? 'fixtures' : 'live')
-  const out = join(root, 'sql')
+  const exports = join(root, 'sql')
+  const out = values.out ?? exports
   await mkdir(out, { recursive: true })
-  const source = await createBackfillSource(join(root, 'cache'), offline)
-  const html = await source.download(auctionPath('w.AuctionList', { inC: 'KFM', inMode: 1 }))
-  const rounds = parseAuctionList(html.toString('utf8'))
-    .filter(auction => auction.status === 'ended' && (!offline || auction.id === FIXTURE_ROUND))
+  const source = await createBackfillSource(join(root, 'cache'), cacheOnly ? 'cache-only' : offline ? 'fixtures' : 'live')
+  let rounds: AuctionCatalogue[]
+  if (cacheOnly) {
+    // The live runner fetches the catalogue afresh. Its exported headers identify the saved rounds.
+    const files = (await readdir(exports)).filter(name => name.endsWith('.sql')).sort()
+    rounds = await Promise.all(files.map(async name => readExportedAuction(await readFile(join(exports, name), 'utf8'))))
+  } else {
+    const html = await source.download(auctionPath('w.AuctionList', { inC: 'KFM', inMode: 1 }))
+    rounds = parseAuctionList(html.toString('utf8'))
+      .filter(auction => auction.status === 'ended' && (!offline || auction.id === FIXTURE_ROUND))
+  }
   if (!rounds.length) throw new Error('No ended rounds found')
   if (offline) console.log('Offline fixtures cover one ended round and one detail page. Thumbnails use a test JPEG.')
   for (const auction of rounds) {

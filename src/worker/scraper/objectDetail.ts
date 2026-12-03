@@ -1,4 +1,4 @@
-import type { ItemEvent } from '../../shared/types'
+import type { ItemEvent, ItemOutcome } from '../../shared/types'
 import { auctionCode, decodeEntities, imageBase, plainText } from './html.ts'
 
 const months = 'januari februari mars april maj juni juli augusti september oktober november december'.split(' ')
@@ -50,6 +50,7 @@ export interface ObjectDetail {
   auctionId: string
   lotNumber: number
   title: string
+  outcome: ItemOutcome
   description: string | null
   images: string[]
   categories: { id: string; name: string }[]
@@ -64,6 +65,15 @@ const detailImage = new RegExp(`${imageBase}(${auctionCode})/(\\d+)_\\d+\\.jpg(?
 const detailLink = new RegExp(`w2\\.ics\\?inC=KFM(?:&amp;|&)inA=(${auctionCode})(?:&amp;|&)inO=(\\d+)`, 'i')
 const bidLink = new RegExp(`AddBid\\('(${auctionCode})','(\\d+)'\\)`)
 const endedDetailLink = new RegExp(`data-pin-url="https://KFM\\.auction2000\\.se/auk/w\\.object\\?inC=KFM(?:&amp;|&)inA=(${auctionCode})(?:&amp;|&)inO=(\\d+)"`, 'i')
+
+function parseOutcome(html: string, id: number): ItemOutcome {
+  // The lot-specific heading also occurs without bid_font. Its first text node precedes the price spans.
+  const heading = new RegExp(`<h3\\b[^>]*\\bclass="(?:[^"]*\\s)?bid_txt_${id}(?:\\s[^"]*)?"[^>]*>\\s*(?:<span\\b[^>]*>)?([^<]*)`, 'i')
+  const status = decodeEntities(heading.exec(html)?.[1] ?? '').trim().toLowerCase()
+  if (status === 'klubbslag') return 'sold'
+  if (status === 'återropad') return 'unsold'
+  return 'unknown'
+}
 
 export function parseObjectDetail(html: string, reference: number): ObjectDetail {
   const id = Number(/<div id="(\d+)" class="panel info_box"/.exec(html)?.[1])
@@ -93,6 +103,7 @@ export function parseObjectDetail(html: string, reference: number): ObjectDetail
     .filter(([, auctionId, objectId]) => auctionId === lot[1] && Number(objectId) === id).map(([url]) => url))]
   return {
     id, auctionId: lot[1], lotNumber: Number(lot[2]), title, description, images, categories,
+    outcome: parseOutcome(html, id),
     viewing: viewing ? parseItemEvent(viewing, reference) : null,
     pickup: pickup ? parseItemEvent(pickup, reference) : null,
     fees: fees ? plainText(fees) : null, shippingNote, shippingOffered,

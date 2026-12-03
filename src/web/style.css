@@ -15,6 +15,10 @@
   --image: #e7ece8;
   --warning: #70480e;
   --warning-bg: #fff0c8;
+  --sold: #125537;
+  --sold-bg: #d3f0dc;
+  --unsold: #8d2530;
+  --unsold-bg: #f9dce0;
   --shadow: 0 2px 6px #152c1c0c;
   font-family: Inter, Geist, 'Segoe UI', system-ui, sans-serif;
   font-synthesis: none;
@@ -37,6 +41,10 @@
   --image: #26352c;
   --warning: #f2cf89;
   --warning-bg: #413421;
+  --sold: #b7f4ce;
+  --sold-bg: #1b4932;
+  --unsold: #ffd1d6;
+  --unsold-bg: #642b35;
   --shadow: 0 2px 6px #0003;
 }
 
@@ -116,27 +124,38 @@ select {
 
 .lots { position: relative; }
 .lot-row { position: absolute; inset: 0 0 auto; display: grid; gap: 16px; }
-.lot { position: relative; overflow: hidden; min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+.lot { position: relative; display: flex; flex-direction: column; overflow: hidden; min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
 .lot:hover { border-color: var(--accent); }
 .lot:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.lot-link { display: flex; flex-direction: column; height: 100%; }
+.lot-link { display: flex; flex: 1; flex-direction: column; }
 .lot-image { position: relative; display: grid; place-items: center; aspect-ratio: 1.52; background: var(--image); overflow: hidden; }
 .lot-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .no-image { display: grid; gap: 8px; justify-items: center; align-content: center; height: 100%; color: var(--muted); font-size: .875rem; }
 .no-image span { width: 26px; height: 22px; border: 1px solid currentColor; border-radius: 4px; opacity: .7; background: linear-gradient(135deg, transparent 48%, currentColor 50%, transparent 52%) center bottom / 95% 70% no-repeat; }
 .timing { display: inline-block; color: var(--ink); background: var(--panel); border-radius: 6px; padding: 4px 8px; font-size: .875rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .timing.active { color: var(--ink); background: var(--accent-soft); }
-.lot-image .timing { position: absolute; bottom: 8px; left: 8px; max-width: calc(100% - 16px); }
+.lot-image :is(.timing, .outcome-badge) { position: absolute; bottom: 8px; left: 8px; max-width: calc(100% - 16px); }
+.outcome-badge { display: inline-block; padding: 5px 8px; border-radius: 6px; font-size: .79rem; line-height: 1.2; font-weight: 800; text-transform: uppercase; }
+.outcome-badge.sold { color: var(--sold); background: var(--sold-bg); }
+.outcome-badge.unsold { color: var(--unsold); background: var(--unsold-bg); }
+.outcome-badge.unknown { color: var(--warning); background: var(--warning-bg); }
+[data-outcome='unsold'] :is(.lot-image, .detail-photo, .photo-strip) img { filter: grayscale(1); opacity: .58; }
 .hide-lot { position: absolute; inset: 7px 7px auto auto; width: 34px; height: 34px; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); }
 .card-warning { position: absolute; top: 10px; left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 56px); border-radius: 6px; background: var(--warning-bg); color: var(--warning); padding: 3px 6px; font-size: .8rem; font-weight: 650; pointer-events: none; }
 .lot-text { display: flex; flex: 1; flex-direction: column; padding: 12px 13px; }
 .lot-text h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; font-size: clamp(.95rem, 1.6vw, 1.08rem); line-height: 1.25; min-height: 2.5em; letter-spacing: -.02em; font-weight: 700; overflow-wrap: anywhere; }
-.address { color: var(--muted); font-size: .875rem; }
+.address, .ended-date { color: var(--muted); font-size: .875rem; }
+.ended-date { margin-top: 3px; }
 .lot-text .address { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; }
 .price-row { display: flex; justify-content: space-between; align-items: end; gap: 5px; margin-top: auto; padding-top: 10px; }
 .price { display: grid; gap: 1px; min-width: 0; }
 .price span { color: var(--muted); font-size: .875rem; }
 .price strong { font-size: 1.08rem; line-height: 1.15; font-weight: 730; }
+.price.hammer-price strong { color: var(--sold); font-size: 1.25rem; }
+.car-info { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); background: var(--accent-soft); font-size: .875rem; }
+.car-info:hover, .car-info:focus-visible { border-color: var(--accent); }
+.car-info span { font-size: .75rem; white-space: nowrap; }
+.lot > .car-info { margin: 0 10px 10px; }
 .new-badge { flex: none; border-radius: 6px; background: var(--accent-soft); padding: 2px 6px; font-size: .8rem; font-weight: 650; }
 
 .notice { margin: 0; padding: 35px 20px; text-align: center; color: var(--muted); }
@@ -159,9 +178,12 @@ html:has(dialog[open]) { overflow: hidden; }
 .detail-top { display: grid; grid-template-columns: 1.25fr 1fr; gap: 22px; }
 .detail-gallery, .detail-heading { min-width: 0; }
 .detail-heading { padding-top: 24px; }
+.detail-status, .detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.detail-actions { margin-top: 12px; }
 .detail-heading h2 { font-size: clamp(1.35rem, 3vw, 2rem); line-height: 1.12; letter-spacing: -.04em; font-weight: 740; margin: 10px 0 5px; overflow-wrap: anywhere; }
 .detail-heading .price { margin-block: 15px; }
 .detail-heading .price strong { font-size: 1.3rem; }
+.detail-heading .hammer-price strong { font-size: 1.55rem; }
 .detail-photo { height: clamp(200px, 36vw, 400px); background: var(--image); border-radius: 12px; overflow: hidden; }
 .detail-photo img { width: 100%; height: 100%; object-fit: contain; }
 .photo-strip { display: flex; gap: 6px; overflow-x: auto; padding: 6px 3px; }

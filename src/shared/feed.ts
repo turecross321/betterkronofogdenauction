@@ -1,5 +1,5 @@
 import type { WarningTag } from './description'
-import type { ItemEvent } from './types'
+import type { ItemEvent, ItemOutcome } from './types'
 
 export const statuses = ['active', 'ended', 'all'] as const
 export const sorts = ['ending', 'newest', 'price-asc', 'price-desc', 'bid', 'recently-ended'] as const
@@ -14,12 +14,14 @@ export interface FeedItem {
   lotNumber: number | null
   title: string | null
   status: 'active' | 'ended'
+  outcome: ItemOutcome
   firstSeen: number
   endsAt: number | null
   endedAt: number | null
   bid: number | null
   startPrice: number | null
   finalPrice: number | null
+  regnr: string | null
   address: string | null
   warnings: WarningTag[]
   thumbnailUrl: string | null
@@ -37,11 +39,13 @@ export interface FeedDetail extends FeedItem {
   fees: string | null
   shippingNote: string | null
   shippingOffered: boolean | null
-  regnr: string | null
 }
 
 export interface SearchSummary {
   count: number
+  soldCount: number
+  unsoldCount: number
+  unknownEndedCount: number
   pricedCount: number
   min: number | null
   median: number | null

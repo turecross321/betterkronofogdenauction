@@ -68,7 +68,7 @@ function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSea
         fallback={t('anyCategory')} update={value => navigate({ category: value || null })} />
       <FacetSelect label={t('county')} options={data?.counties ?? []} value={params.get('county') ?? ''}
         fallback={t('anyCounty')} update={value => navigate({ county: value || null })} />
-      <label className="field"><span>{t('maxPrice')}</span>
+      <label className="field"><span>{t(status === 'ended' ? 'maxSoldPrice' : 'maxPrice')}</span>
         <input key={maxPrice} type="text" inputMode="numeric" pattern="[0-9]*" maxLength={12} defaultValue={maxPrice}
           onBlur={event => {
             const value = event.currentTarget.value.trim()
@@ -91,14 +91,17 @@ function FilterPanel({ status, params, t }: { status: FeedStatus; params: URLSea
   </div>
 }
 
-function Summary({ summary, locale, priced }: { summary: SearchSummary; locale: Locale; priced: boolean }) {
+function Summary({ summary, locale, showOutcomes }: { summary: SearchSummary; locale: Locale; showOutcomes: boolean }) {
   const { t, money } = locale
   return <div className="summary" aria-live="polite">
     <strong>{summary.count === 1 ? t('oneMatch') : t('matches', { count: summary.count })}</strong>
+    {showOutcomes && <span>{t('outcomeCounts', { sold: summary.soldCount, unsold: summary.unsoldCount })}
+      {summary.unknownEndedCount > 0 && <> · {t('unknownCount', { count: summary.unknownEndedCount })}</>}
+    </span>}
     {summary.median !== null && summary.min !== null && summary.max !== null ? <>
       <span>{t('median')} <b>{money(summary.median)}</b></span>
       <span>{t('range')} <b>{money(summary.min)} – {money(summary.max)}</b></span>
-    </> : priced && summary.count > 0 && <span>{t('noPricedMatches')}</span>}
+    </> : showOutcomes && summary.soldCount > 0 && <span>{t('noPricedMatches')}</span>}
   </div>
 }
 
@@ -227,7 +230,8 @@ export function Feed() {
   const query = useInfiniteQuery<FeedPage, Error, InfiniteData<FeedPage, string | null>, string[], string | null>({
     queryKey: ['lots', signature], initialPageParam: null as string | null, staleTime: 30_000,
     refetchOnWindowFocus: false,
-    refetchInterval: query => status !== 'ended' && query.state.data?.pages.length === 1 ? 60_000 : false,
+    refetchInterval: query => query.state.data?.pages.length === 1 &&
+      (status !== 'ended' || query.state.data.pages[0].items.some(item => item.outcome === 'unknown')) ? 60_000 : false,
     queryFn: ({ pageParam, signal }) => {
       const page = new URLSearchParams(signature)
       if (pageParam) page.set('cursor', pageParam)
@@ -287,14 +291,15 @@ export function Feed() {
         <div className="results-bar">
           <div className="results-text">
             <SyncIndicator locale={local} />
-            {summary && <Summary summary={summary} locale={local} priced={status !== 'active'} />}
+            {summary && <Summary summary={summary} locale={local} showOutcomes={status !== 'active'} />}
             {(hidden.ids.size > 0 || showHidden) && <label className="check hidden-toggle"><input type="checkbox" checked={showHidden}
               onChange={event => navigate({ hidden: event.currentTarget.checked ? '1' : null })} />
               {t('showHidden', { count: hidden.ids.size })}</label>}
           </div>
           <label className="sort"><span>{t('sort')}</span>
             <select value={sort} onChange={event => navigate({ sort: event.currentTarget.value })}>
-              {sorts.map(value => <option key={value} value={value}>{t(value)}</option>)}
+              {sorts.map(value => <option key={value} value={value}>{t(status === 'ended' && (value === 'price-asc' || value === 'price-desc')
+                ? (value === 'price-asc' ? 'soldPriceAscending' : 'soldPriceDescending') : value)}</option>)}
             </select>
           </label>
         </div>

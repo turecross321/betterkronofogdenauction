@@ -51,6 +51,7 @@ describe('saved auction pages', () => {
     const detail = parseObjectDetail(fixture('object-detail.html'), reference)
     expect(detail).toMatchObject({
       id: 116982, auctionId: '20261109_1028', lotNumber: 1, title: 'Cykel Crescent Tove',
+      outcome: 'unknown',
       categories: [{ id: '010', name: 'Cyklar' }, { id: '1395585', name: 'Damcykel' }],
       viewing: {
         address: 'Sandviksgatan 81, Luleå',
@@ -64,6 +65,17 @@ describe('saved auction pages', () => {
     expect(detail.description).toMatch(/Ramstorlek 51 cm\nAluminiumram/)
     expect(detail.shippingNote).toContain('Vi kan inte erbjuda frakt')
     expect(detail).not.toHaveProperty('startPrice')
+  })
+
+  it.each(['sold', 'unsold'] as const)('reads the %s status heading without reading prices', outcome => {
+    const source = fixture(`object-detail-${outcome}.html`)
+    const detail = parseObjectDetail(source, reference)
+    expect(detail.outcome).toBe(outcome)
+    expect(detail).not.toHaveProperty('finalPrice')
+    if (outcome === 'unsold') {
+      expect(parseObjectDetail(source.replace('Återropad', '&Aring;terropad'), reference).outcome).toBe('unsold')
+    }
+    expect(parseObjectDetail(source.replace(`bid_txt_${detail.id}`, 'bid_txt_1'), reference).outcome).toBe('unknown')
   })
 })
 

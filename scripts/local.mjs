@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { extractDescriptionMetadata } from '../src/shared/description.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const wrangler = join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js')
@@ -86,6 +87,24 @@ async function importBackfill(d1) {
   }
 }
 
+async function repairRegistrationNumbers(d1) {
+  const mark = 'registration-numbers-v1'
+  const sql = 'CREATE TABLE IF NOT EXISTS local_repairs (name TEXT PRIMARY KEY NOT NULL)'
+  const [, repairs] = JSON.parse(await d1(['--command', `${sql}; SELECT name FROM local_repairs WHERE name = '${mark}';`], true))
+  if (repairs.results.length) return
+
+  const [items] = JSON.parse(await d1(['--command', 'SELECT id, description FROM items WHERE regnr IS NULL AND description IS NOT NULL'], true))
+  const updates = items.results.flatMap(({ id, description }) => {
+    const { regnr } = extractDescriptionMetadata(description)
+    return regnr ? [`UPDATE items SET regnr = '${regnr}' WHERE id = ${id} AND regnr IS NULL;`] : []
+  })
+  for (let i = 0; i < updates.length; i += 50) {
+    await d1(['--command', updates.slice(i, i + 50).join('\n')], true)
+  }
+  await d1(['--command', `INSERT OR IGNORE INTO local_repairs VALUES ('${mark}')`], true)
+  if (updates.length) console.log(`Recovered ${updates.length} missing registration numbers`)
+}
+
 async function checkPort(port) {
   const probe = createServer()
   await new Promise((resolveProbe, rejectProbe) => {
@@ -138,7 +157,9 @@ async function main() {
   const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: join(persist, 'wrangler.log') }
   const local = ['--local', '--persist-to', persist]
   await run(wrangler, ['d1', 'migrations', 'apply', 'DB', ...local], { env })
-  await importBackfill((args, capture) => run(wrangler, ['d1', 'execute', 'DB', ...local, ...args, ...(capture ? ['--json'] : [])], { env, capture }))
+  const d1 = (args, capture) => run(wrangler, ['d1', 'execute', 'DB', ...local, ...args, ...(capture ? ['--json'] : [])], { env, capture })
+  await importBackfill(d1)
+  await repairRegistrationNumbers(d1)
   await run(vite, ['build'])
 
   const server = run(wrangler, ['dev', ...local, '--ip', '127.0.0.1', '--port', String(port),

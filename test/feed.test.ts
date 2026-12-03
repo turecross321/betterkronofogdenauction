@@ -5,7 +5,7 @@ import type { FeedPage } from '../src/shared/feed'
 import worker from '../src/worker'
 import { bindDatabase } from './database'
 
-const migrations = ['0001_init', '0002_ended_auctions', '0003_feed']
+const migrations = ['0001_init', '0002_ended_auctions', '0003_feed', '0004_item_outcome']
   .map(name => readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'))
 const thumbnail = 'https://pic09.auction2000.online/aukpic/kfm/round/4_1_thumb.jpg'
 let sqlite: DatabaseSync
@@ -38,7 +38,8 @@ beforeEach(() => {
     UPDATE items SET thumbnail_url = 'https://pic09.auction2000.online.evil.test/image.jpg' WHERE id=5;
     INSERT INTO item_images(item_id,position,url) VALUES (4,1,'${thumbnail}'), (4,2,'javascript:alert(1)');
   `)
-  sqlite.exec(migrations[2])
+  migrations.slice(2).forEach(sql => sqlite.exec(sql))
+  sqlite.exec("UPDATE items SET outcome = 'unsold', final_price = 80, bid = 80 WHERE id = 5")
 })
 afterEach(() => sqlite.close())
 
@@ -63,15 +64,26 @@ it('matches aliases, partial words and short terms across title and description'
   expect(ids(await search({ q: '%' }))).toEqual([])
 })
 
-it('summarizes archived prices and live result snapshots while counting unknown sales', async () => {
+it('counts each outcome and summarizes only confirmed hammer prices', async () => {
   const page = await search({ status: 'all', q: 'playstation', summary: '1' })
-  expect(page.summary).toEqual({ count: 4, pricedCount: 2, min: 150, median: 200, max: 250 })
-  expect(page.items.find(item => item.id === 4)).toMatchObject({ finalPrice: 250, endedAt: 105 })
-  expect(page.items.find(item => item.id === 5)).toMatchObject({ finalPrice: null, endedAt: 120 })
+  expect(page.summary).toEqual({ count: 4, soldCount: 1, unsoldCount: 1, unknownEndedCount: 1,
+    pricedCount: 1, min: 150, median: 150, max: 150 })
+  expect(page.items.find(item => item.id === 3)).toMatchObject({ outcome: 'sold', finalPrice: 150 })
+  expect(page.items.find(item => item.id === 4)).toMatchObject({
+    outcome: 'unknown', bid: 250, finalPrice: null, endedAt: 105, regnr: 'ABC12D',
+  })
+  expect(page.items.find(item => item.id === 5)).toMatchObject({ outcome: 'unsold', finalPrice: null, endedAt: 120 })
   expect((await search({ status: 'ended', summary: '1' })).summary)
-    .toEqual({ count: 4, pricedCount: 3, min: 90, median: 150, max: 250 })
+    .toEqual({ count: 4, soldCount: 2, unsoldCount: 1, unknownEndedCount: 1,
+      pricedCount: 2, min: 90, median: 120, max: 150 })
   expect((await search({ q: 'unmatched', summary: '1' })).summary)
-    .toEqual({ count: 0, pricedCount: 0, min: null, median: null, max: null })
+    .toEqual({ count: 0, soldCount: 0, unsoldCount: 0, unknownEndedCount: 0,
+      pricedCount: 0, min: null, median: null, max: null })
+
+  sqlite.exec("UPDATE items SET outcome = 'sold' WHERE id = 4")
+  const confirmed = await search({ status: 'ended', summary: '1' })
+  expect(confirmed.summary).toMatchObject({ soldCount: 3, pricedCount: 2, unknownEndedCount: 0 })
+  expect(confirmed.items.find(item => item.id === 4)).toMatchObject({ outcome: 'sold', bid: 250, finalPrice: null })
 })
 
 it('combines facets, price, shipping, and multiple warnings', async () => {
@@ -79,6 +91,8 @@ it('combines facets, price, shipping, and multiple warnings', async () => {
   expect(ids(await (await request(`/api/items?${filters}`)).json() as FeedPage)).toEqual([3])
   expect(ids(await search({ category: '010', maxPrice: '500' }))).toEqual([1])
   expect(ids(await search({ maxPrice: '300' }))).toEqual([2])
+  expect(ids(await search({ status: 'ended', maxPrice: '300' }))).toEqual([6, 3])
+  expect(ids(await search({ status: 'all', maxPrice: '300' }))).toEqual([2, 6, 3])
   const response = await request('/api/facets?status=ended')
   expect(await response.json()).toEqual({
     categories: [{ id: '010', name: 'Consoles', count: 3 }, { id: '01', name: 'Electronics', count: 3 }, { id: '02', name: 'Furniture', count: 1 }],
@@ -89,8 +103,8 @@ it('combines facets, price, shipping, and multiple warnings', async () => {
 it('uses a stable keyset across ties and unknown values in each sort', async () => {
   const ordered = {
     ending: [1, 2, 5, 6, 3, 4, 9], newest: [9, 6, 5, 2, 1, 4, 3],
-    'price-asc': [6, 3, 4, 2, 1, 5, 9], 'price-desc': [1, 2, 4, 3, 6, 9, 5],
-    bid: [1, 4, 9, 2, 6, 5, 3], 'recently-ended': [6, 5, 3, 4, 9, 2, 1],
+    'price-asc': [6, 3, 2, 1, 4, 5, 9], 'price-desc': [1, 2, 3, 6, 9, 5, 4],
+    bid: [1, 4, 5, 9, 2, 6, 3], 'recently-ended': [6, 5, 3, 4, 9, 2, 1],
   }
   for (const [sort, expected] of Object.entries(ordered)) {
     const collected: number[] = []
@@ -122,6 +136,7 @@ it('serves stored thumbnails, allows only the expected remote image host, and re
   expect(await detail.json()).toMatchObject({
     description: '<img src=x onerror=alert(1)>', images: [thumbnail], thumbnailUrl: '/api/items/4/thumbnail',
     url: 'https://auktion.kronofogden.se/auk/w.object?inC=KFM&inA=round&inO=4', regnr: 'ABC12D',
+    outcome: 'unknown', bid: 250, finalPrice: null,
     viewing: { text: 'Onsdag' }, pickup: { text: 'Fredag' }, warnings: ['untested'],
   })
 })

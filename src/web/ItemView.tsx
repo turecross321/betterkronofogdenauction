@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { FeedDetail, FeedItem } from '../shared/feed'
-import { AUCTION_ORIGIN, expectedUrl, IMAGE_ORIGIN } from '../shared/links'
+import { AUCTION_ORIGIN, carInfoUrl, expectedUrl, IMAGE_ORIGIN } from '../shared/links'
 import type { Language, Locale, Message } from './i18n'
 import { fetchJson, navigate, updatedUrl } from './navigation'
 
@@ -53,11 +53,31 @@ function Timing({ item, locale }: { item: FeedItem; locale: Locale }) {
 function Price({ item, locale }: { item: FeedItem; locale: Locale }) {
   const { t, money } = locale
   const hasBid = item.bid !== null && item.bid > 0
-  const [label, value] = item.status === 'ended'
-    ? [t('finalPrice'), item.finalPrice === null ? t('priceUnknown') : money(item.finalPrice)]
-    : [t(hasBid || item.startPrice === null ? 'currentBid' : 'startPrice'),
-        hasBid ? money(item.bid!) : item.startPrice === null ? t('noBid') : money(item.startPrice)]
+  if (item.status === 'ended') {
+    if (item.outcome === 'sold') return <div className="price hammer-price">
+      {item.finalPrice === null ? <span>{t('priceUnknown')}</span> : <>
+        <span>{t('finalPrice')}</span><strong>{money(item.finalPrice)}</strong>
+      </>}
+    </div>
+    return item.outcome === 'unknown' && hasBid ? <div className="price">
+      <span>{t('lastBid')}</span><strong>{money(item.bid!)}</strong>
+    </div> : null
+  }
+  const label = t(hasBid || item.startPrice === null ? 'currentBid' : 'startPrice')
+  const value = hasBid ? money(item.bid!) : item.startPrice === null ? t('noBid') : money(item.startPrice)
   return <div className="price"><span>{label}</span><strong>{value}</strong></div>
+}
+
+function OutcomeBadge({ outcome, locale }: { outcome: FeedItem['outcome']; locale: Locale }) {
+  const message = { sold: 'sold', unsold: 'unsold', unknown: 'outcomeUnknown' } as const
+  return <span className={`outcome-badge ${outcome}`}>{locale.t(message[outcome])}</span>
+}
+
+function CarInfoButton({ plate }: { plate: FeedItem['regnr'] }) {
+  const url = carInfoUrl(plate)
+  return url && <a className="car-info" href={url} target="_blank" rel="noreferrer">
+    <strong>{plate}</strong> <span>car.info ↗</span>
+  </a>
 }
 
 function Image({ src, fallback, eager, locale }: { src: string | null; fallback?: string | null; eager?: boolean; locale: Locale }) {
@@ -77,15 +97,18 @@ export function LotCard({ item, locale, isNew, hidden, onHide }: {
     event.preventDefault()
     navigate({ item: String(item.id) }, false, true)
   }
-  return <article className="lot">
+  return <article className="lot" data-outcome={item.status === 'ended' ? item.outcome : undefined}>
     <a className="lot-link" href={updatedUrl({ item: String(item.id) })} onClick={open}>
       <div className="lot-image">
         <Image src={item.thumbnailUrl} locale={locale} />
-        <div className={`timing ${item.status}`}><Timing item={item} locale={locale} /></div>
+        {item.status === 'ended'
+          ? <OutcomeBadge outcome={item.outcome} locale={locale} />
+          : <div className="timing active"><Timing item={item} locale={locale} /></div>}
       </div>
       <div className="lot-text">
         <h2>{itemTitle(item, locale)}</h2>
         {item.address && <div className="address" title={item.address}>{item.address}</div>}
+        {item.status === 'ended' && <div className="ended-date"><Timing item={item} locale={locale} /></div>}
         <div className="price-row">
           <Price item={item} locale={locale} />
           {isNew && <span className="new-badge" title={t('new')}>
@@ -94,6 +117,7 @@ export function LotCard({ item, locale, isNew, hidden, onHide }: {
         </div>
       </div>
     </a>
+    <CarInfoButton plate={item.regnr} />
     <button className="hide-lot icon-button" type="button" title={t(hidden ? 'restore' : 'hide')}
       aria-label={t(hidden ? 'restore' : 'hide')} onClick={onHide}>{hidden ? '↶' : '×'}</button>
     {item.warnings.length > 0 && <div className="card-warning" title={item.warnings.map(tag => t(tag)).join(', ')}>
@@ -118,7 +142,6 @@ function Detail({ item, locale, language }: { item: FeedDetail; locale: Locale; 
   const images = item.images.flatMap(src => expectedUrl(src, IMAGE_ORIGIN) ?? [])
   const auction = expectedUrl(item.url, AUCTION_ORIGIN)
   const photo = (number: number) => t('photo', { number: number + 1, total: images.length })
-  const registration = item.regnr && /^[A-Z]{3}[0-9]{2}[A-Z0-9]$/.test(item.regnr) ? item.regnr : null
   const sections: [Message, string | null][] = [
     ['description', item.description], ['viewing', item.viewing?.text ?? null], ['pickup', item.pickup?.text ?? null],
     ['fees', item.fees], ['shipping', item.shippingNote ?? (item.shippingOffered ? t('shippingOnly') : null)],
@@ -126,7 +149,7 @@ function Detail({ item, locale, language }: { item: FeedDetail; locale: Locale; 
 
   return <>
     <div className="detail-top">
-      <div className="detail-gallery">
+      <div className="detail-gallery" data-outcome={item.status === 'ended' ? item.outcome : undefined}>
         <div className="detail-photo" role={images.length ? 'img' : undefined} aria-label={images.length ? photo(selected) : undefined}>
           <Image src={images[selected] ?? item.thumbnailUrl} fallback={item.thumbnailUrl} eager locale={locale} />
         </div>
@@ -136,21 +159,24 @@ function Detail({ item, locale, language }: { item: FeedDetail; locale: Locale; 
         </div>}
       </div>
       <div className="detail-heading">
-        <span className={`timing ${item.status}`}><Timing item={item} locale={locale} /></span>
+        <div className="detail-status">
+          {item.status === 'ended' && <OutcomeBadge outcome={item.outcome} locale={locale} />}
+          <span className={`timing ${item.status}`}><Timing item={item} locale={locale} /></span>
+        </div>
         <h2 id="detail-title">{itemTitle(item, locale)}</h2>
         {item.address && <p className="address">{item.address}</p>}
         {item.warnings.length > 0 && <ul className="warning-list">{item.warnings.map(tag => <li key={tag}>{t(tag)}</li>)}</ul>}
         <Price item={item} locale={locale} />
-        {auction && <a className="action" href={auction} target="_blank" rel="noreferrer">
-          {t(item.status === 'active' ? 'bidButton' : 'officialPage')}
-        </a>}
+        <div className="detail-actions">
+          {auction && <a className="action" href={auction} target="_blank" rel="noreferrer">
+            {t(item.status === 'active' ? 'bidButton' : 'officialPage')}
+          </a>}
+          <CarInfoButton plate={item.regnr} />
+        </div>
       </div>
     </div>
     <div className="detail-sections">
       {sections.map(([key, value]) => value && <section key={key}><h3>{t(key)}</h3><p>{value}</p></section>)}
-      {registration && <section><h3>{t('registration')}</h3>
-        <p>{registration} · <a href={`https://www.car.info/sv-se/license-plate/S/${registration}`} target="_blank" rel="noreferrer">{t('carInfo')}</a></p>
-      </section>}
       {item.title && <section><h3>{t('relatedSearch')}</h3>
         <div className="marketplaces">{marketplaceLinks(item.title, language).map(([label, url]) =>
           <a key={label} href={url} target="_blank" rel="noreferrer">{t(label)}</a>)}</div>
@@ -165,6 +191,7 @@ export function LotDialog({ id, locale, language }: { id: string; locale: Locale
   const query = useQuery({
     queryKey: ['item', id],
     queryFn: ({ signal }) => fetchJson<FeedDetail>(`/api/items/${encodeURIComponent(id)}`, signal),
+    refetchInterval: query => query.state.data?.outcome === 'unknown' ? 60_000 : false,
   })
   useEffect(() => {
     const element = dialog.current!

@@ -9,7 +9,11 @@ import { objectPath, ORIGIN } from '../scraper/fetcher'
 const api = new Hono<{ Bindings: { DB: D1Database } }>()
 const cache = { 'Cache-Control': 'private, max-age=30' }
 const visible = "i.status IN ('active', 'closed')"
-const finalPrice = 'COALESCE(i.final_price, r.final_price)'
+// The archive column is populated from PDFs. The legacy results column contains last observed bids.
+const outcome = `CASE WHEN i.status = 'closed' THEN
+  CASE WHEN i.outcome = 'unknown' AND i.final_price IS NOT NULL THEN 'sold' ELSE i.outcome END
+  ELSE 'unknown' END`
+const finalPrice = "CASE WHEN i.status = 'closed' AND i.outcome != 'unsold' THEN i.final_price END"
 const endedAt = 'COALESCE(i.ends_at, r.closed_at)'
 const currentPrice = 'COALESCE(NULLIF(i.bid, 0), i.start_price)'
 const displayPrice = `CASE WHEN i.status = 'closed' THEN ${finalPrice} ELSE ${currentPrice} END`
@@ -18,12 +22,12 @@ const afterKnown = Number.MAX_SAFE_INTEGER
 const beforeKnown = -afterKnown
 const ending = `COALESCE(i.ends_at, ${afterKnown})`
 const orders = {
-  ending: { key: ending, direction: 'ASC', results: false },
-  newest: { key: 'i.first_seen', direction: 'DESC', results: false },
-  'price-asc': { key: `COALESCE(${displayPrice}, ${afterKnown})`, direction: 'ASC', results: true },
-  'price-desc': { key: `COALESCE(${displayPrice}, ${beforeKnown})`, direction: 'DESC', results: true },
-  bid: { key: `COALESCE(i.bid, ${beforeKnown})`, direction: 'DESC', results: false },
-  'recently-ended': { key: `COALESCE(CASE WHEN i.status = 'closed' THEN i.ends_at END, ${beforeKnown})`, direction: 'DESC', results: false },
+  ending: { key: ending, direction: 'ASC' },
+  newest: { key: 'i.first_seen', direction: 'DESC' },
+  'price-asc': { key: `COALESCE(${displayPrice}, ${afterKnown})`, direction: 'ASC' },
+  'price-desc': { key: `COALESCE(${displayPrice}, ${beforeKnown})`, direction: 'DESC' },
+  bid: { key: `COALESCE(i.bid, ${beforeKnown})`, direction: 'DESC' },
+  'recently-ended': { key: `COALESCE(CASE WHEN i.status = 'closed' THEN i.ends_at END, ${beforeKnown})`, direction: 'DESC' },
 } as const
 
 class InvalidQuery extends Error {}
@@ -85,7 +89,7 @@ function filters(params: URLSearchParams, status: FeedStatus) {
     clauses.push('EXISTS (SELECT 1 FROM json_each(i.warning_tags) WHERE value = ?)')
     values.push(warning)
   }
-  return { where: clauses.join(' AND '), values, needsResults: maxPrice !== null && status !== 'active' }
+  return { where: clauses.join(' AND '), values }
 }
 
 function readCursor(encoded: string, sort: FeedSort): [number, number] {
@@ -104,8 +108,8 @@ type CardRow = Omit<FeedItem, 'warnings'> & { warningTags: string; hasBlob: numb
 const cardColumns = `i.id, i.lot_number AS lotNumber, i.title, i.first_seen AS firstSeen, i.ends_at AS endsAt,
   CASE WHEN i.status = 'closed' THEN 'ended' ELSE 'active' END AS status,
   CASE WHEN i.status = 'closed' THEN ${endedAt} END AS endedAt,
-  CASE WHEN i.status = 'closed' THEN ${finalPrice} END AS finalPrice,
-  i.bid, i.start_price AS startPrice, l.address, i.warning_tags AS warningTags, i.thumbnail_url AS thumbnailUrl,
+  ${outcome} AS outcome, ${finalPrice} AS finalPrice,
+  i.bid, i.start_price AS startPrice, i.regnr, l.address, i.warning_tags AS warningTags, i.thumbnail_url AS thumbnailUrl,
   EXISTS (SELECT 1 FROM thumbnails WHERE item_id = i.id) AS hasBlob`
 
 function card({ warningTags: encodedWarnings, hasBlob, thumbnailUrl, ...row }: CardRow): FeedItem {
@@ -120,10 +124,14 @@ function card({ warningTags: encodedWarnings, hasBlob, thumbnailUrl, ...row }: C
 function summarize(db: D1Database, { where, values }: ReturnType<typeof filters>) {
   return db.prepare(`
     WITH matches AS MATERIALIZED (
-      SELECT CASE WHEN i.status = 'closed' THEN ${finalPrice} END AS price
-      FROM items i ${resultsJoin} WHERE ${where}
+      SELECT i.status, ${outcome} AS outcome, ${finalPrice} AS price
+      FROM items i WHERE ${where}
     ), stats AS (
-      SELECT COUNT(*) AS count, COUNT(price) AS pricedCount, MIN(price) AS min, MAX(price) AS max FROM matches
+      SELECT COUNT(*) AS count, COUNT(price) AS pricedCount, MIN(price) AS min, MAX(price) AS max,
+        COUNT(*) FILTER (WHERE outcome = 'sold') AS soldCount,
+        COUNT(*) FILTER (WHERE outcome = 'unsold') AS unsoldCount,
+        COUNT(*) FILTER (WHERE status = 'closed' AND outcome = 'unknown') AS unknownEndedCount
+      FROM matches
     ), middle AS (
       SELECT price FROM matches WHERE price IS NOT NULL ORDER BY price
       LIMIT (SELECT 2 - pricedCount % 2 FROM stats) OFFSET (SELECT MAX(0, (pricedCount - 1) / 2) FROM stats)
@@ -146,9 +154,9 @@ api.get('/items', async c => {
   const limit = Math.max(1, Math.min(60, integer(params.get('limit') ?? '36')))
   const filter = filters(params, status)
   const orderSpec = sort === 'ending' && status === 'all'
-    ? { key: `CASE WHEN i.status = 'closed' THEN ${afterKnown} - COALESCE(i.ends_at, 0) ELSE ${ending} END`, direction: 'ASC', results: false }
+    ? { key: `CASE WHEN i.status = 'closed' THEN ${afterKnown} - COALESCE(i.ends_at, 0) ELSE ${ending} END`, direction: 'ASC' }
     : orders[sort]
-  const { key, direction, results } = orderSpec
+  const { key, direction } = orderSpec
   const cursor = params.get('cursor')
   const comparison = direction === 'ASC' ? '>' : '<'
   const position = cursor === null ? null : readCursor(cursor, sort)
@@ -159,7 +167,7 @@ api.get('/items', async c => {
   const [page, summary] = await Promise.all([
     db.prepare(`
       WITH page AS MATERIALIZED (
-        SELECT i.id, ${key} AS sortKey FROM items i ${results || filter.needsResults ? resultsJoin : ''}
+        SELECT i.id, ${key} AS sortKey FROM items i
         WHERE ${filter.where} ${seek} ORDER BY ${order} LIMIT ?
       )
       SELECT ${cardColumns}, page.sortKey FROM page JOIN items i ON i.id = page.id
@@ -202,7 +210,7 @@ type DetailRow = CardRow & {
   auctionId: string; description: string | null; itemNumber: string | null; images: string
   categoryId: string | null; leafCategoryId: string | null; county: string | null
   viewing: string | null; pickup: string | null; fees: string | null
-  shippingNote: string | null; shippingOffered: number | null; regnr: string | null
+  shippingNote: string | null; shippingOffered: number | null
 }
 const itemEvent = (json: string | null): ItemEvent | null => json === null ? null : JSON.parse(json)
 
@@ -210,15 +218,15 @@ api.get('/items/:id', async c => {
   const value = await c.env.DB.prepare(`
     SELECT ${cardColumns}, i.auction_id AS auctionId, i.description, i.item_number AS itemNumber,
       i.category_id AS categoryId, i.leaf_category_id AS leafCategoryId, l.county, i.viewing, i.pickup, i.fees,
-      i.shipping_note AS shippingNote, i.shipping_offered AS shippingOffered, i.regnr,
+      i.shipping_note AS shippingNote, i.shipping_offered AS shippingOffered,
       (SELECT json_group_array(url ORDER BY position) FROM item_images WHERE item_id = i.id) AS images
     FROM items i LEFT JOIN locations l ON l.id = i.location_id ${resultsJoin} WHERE i.id = ? AND ${visible}
   `).bind(integer(c.req.param('id'))).first<DetailRow>()
   if (!value) return c.notFound()
   const { auctionId, description, itemNumber, images, categoryId, leafCategoryId, county, viewing, pickup, fees,
-    shippingNote, shippingOffered, regnr, ...row } = value
+    shippingNote, shippingOffered, ...row } = value
   const detail: FeedDetail = {
-    ...card(row), description, itemNumber, fees, shippingNote, regnr,
+    ...card(row), description, itemNumber, fees, shippingNote,
     categoryIds: [...new Set([categoryId, leafCategoryId].filter(id => id !== null))],
     location: row.address === null ? null : { address: row.address, county },
     shippingOffered: shippingOffered === null ? null : Boolean(shippingOffered),

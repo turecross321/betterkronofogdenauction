@@ -3,14 +3,16 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import worker from '../src/worker'
 import { crawl } from '../src/worker/jobs/crawl'
-import { MINUTE } from '../src/worker/jobs/queue'
+import { enqueue, MINUTE, OUTCOME_ATTEMPTS, OUTCOME_DELAY } from '../src/worker/jobs/queue'
 import { syncLive } from '../src/worker/jobs/syncLive'
 import type { Scrape } from '../src/worker/scraper/fetcher'
+import { parseObjectDetail } from '../src/worker/scraper/objectDetail'
 import { fixture } from './fixtures'
 import { bindDatabase } from './database'
 
 const migration = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8')
 const endedMigration = readFileSync(new URL('../migrations/0002_ended_auctions.sql', import.meta.url), 'utf8')
+const outcomeMigration = readFileSync(new URL('../migrations/0004_item_outcome.sql', import.meta.url), 'utf8')
 const live = fixture('live-data.ajax')
 const script = fixture('live.js')
 
@@ -23,6 +25,7 @@ beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
   sqlite.exec(migration)
   sqlite.exec(endedMigration)
+  sqlite.exec(outcomeMigration)
   db = bindDatabase(sqlite)
   clock = Date.parse('2026-12-03T09:38:00Z')
 })
@@ -52,7 +55,7 @@ it('preserves active items and results after failed, empty and implausibly small
   }
 })
 
-it('avoids jitter writes, respects an extension, and snapshots a confirmed close only once', async () => {
+it('avoids jitter writes, respects an extension, and queues confirmation only once per close', async () => {
   expect(await sync()).toBe(true)
   const firstEnd = clock + 237_000
   expect(item(116982)).toMatchObject({ status: 'active', ends_at: firstEnd, start_price: 3500 })
@@ -76,10 +79,72 @@ it('avoids jitter writes, respects an extension, and snapshots a confirmed close
   expect(await sync(ended)).toBe(true)
   expect(item(116982)).toMatchObject({ status: 'closed', ends_at: extendedEnd })
   expect(sqlite.prepare('SELECT * FROM results WHERE item_id = 116982').get())
-    .toMatchObject({ final_price: 3500, closed_at: extendedEnd })
+    .toMatchObject({ final_price: null, closed_at: extendedEnd })
+  expect(sqlite.prepare("SELECT run_at FROM jobs WHERE id = 'outcome:116982'").get())
+    .toEqual({ run_at: clock + OUTCOME_DELAY })
   clock += MINUTE
   expect(await sync(ended)).toBe(true)
   expect(sqlite.prepare('SELECT count(*) AS n FROM results WHERE item_id = 116982').get()).toEqual({ n: 1 })
+
+  sqlite.exec("UPDATE items SET outcome = 'sold', final_price = 3500 WHERE id = 116982")
+  clock += MINUTE
+  expect(await sync(extended)).toBe(true)
+  expect(item(116982)).toMatchObject({ status: 'active', outcome: 'unknown', final_price: null })
+  expect(sqlite.prepare('SELECT * FROM results WHERE item_id = 116982').get()).toBeUndefined()
+  clock += 4 * MINUTE
+  expect(await sync(ended)).toBe(true)
+  expect(sqlite.prepare("SELECT run_at, attempts FROM jobs WHERE id = 'outcome:116982'").get())
+    .toEqual({ run_at: clock + OUTCOME_DELAY, attempts: 0 })
+})
+
+async function closeFixtureLot(outcome: 'sold' | 'unsold') {
+  const page = fixture(`object-detail-${outcome}.html`)
+  const { id, auctionId, lotNumber } = parseObjectDetail(page, clock)
+  sqlite.prepare('INSERT INTO auctions(id) VALUES (?)').run(auctionId)
+  sqlite.prepare(`
+    INSERT INTO items(id, auction_id, lot_number, ends_at, first_seen, status, bid, detailed_at)
+    VALUES (?, ?, ?, ?, ?, 'active', 3500, ?)
+  `).run(id, auctionId, lotNumber, clock - 2 * MINUTE, clock - 3 * MINUTE, clock - 3 * MINUTE)
+  await enqueue(db, [{ kind: 'discover' }], clock + 60 * MINUTE).run()
+  expect(await sync()).toBe(true)
+  return { id, page, job: () => sqlite.prepare('SELECT * FROM jobs WHERE id = ?').get(`outcome:${id}`) }
+}
+
+it.each(['sold', 'unsold'] as const)('rechecks a closed lot and records %s without using its last bid as price', async outcome => {
+  const { id, page, job } = await closeFixtureLot(outcome)
+  expect(item(id)).toMatchObject({ status: 'closed', outcome: 'unknown', bid: 3500 })
+  let requests = 0
+  const request: Scrape = async path => {
+    expect(path).toContain('/auk/w.object?')
+    return { text: ++requests === 1 ? page.replace(/bid_txt_\d+/, 'active') : page, receivedAt: clock }
+  }
+  await crawl(db, request, now)
+  expect(requests).toBe(0)
+  clock += OUTCOME_DELAY
+  await crawl(db, request, now)
+  expect(item(id)?.outcome).toBe('unknown')
+  expect(job()).toMatchObject({ run_at: clock + MINUTE, attempts: 1 })
+  clock += MINUTE
+  await crawl(db, request, now)
+  expect(job()).toBeUndefined()
+  expect(requests).toBe(2)
+  expect(item(id)).toMatchObject({ outcome, bid: 3500, final_price: null })
+  expect(sqlite.prepare('SELECT final_price FROM results WHERE item_id = ?').get(id)).toEqual({ final_price: null })
+})
+
+it('stops rechecking a lot when its outcome never becomes final', async () => {
+  const { id, page, job } = await closeFixtureLot('sold')
+  let requests = 0
+  for (let attempt = 0; attempt < OUTCOME_ATTEMPTS; attempt++) {
+    clock = Number(job()!.run_at)
+    await crawl(db, async () => {
+      requests++
+      return { text: page.replace('&#75;lubbslag', 'Bud'), receivedAt: clock }
+    }, now)
+  }
+  expect(job()).toBeUndefined()
+  expect(requests).toBe(OUTCOME_ATTEMPTS)
+  expect(item(id)).toMatchObject({ outcome: 'unknown', final_price: null })
 })
 
 it('queues and crawls one job per tick and preserves records on a partial object list', async () => {

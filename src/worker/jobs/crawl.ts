@@ -3,13 +3,14 @@ import { parseAuctionList } from '../scraper/auctionList'
 import { auctionPath, objectPath, scrape, type Scrape } from '../scraper/fetcher'
 import { parseObjectDetail } from '../scraper/objectDetail'
 import { PAGE_SIZE, parseObjectList } from '../scraper/objectList'
-import { claim, enqueue, finish, MAPPING_INTERVAL, queueDetails, retry, type CrawlJob } from './queue'
+import { claim, enqueue, finish, MAPPING_INTERVAL, OUTCOME_ATTEMPTS, queueDetails, retry, type CrawlJob, type Lease } from './queue'
 import { recordFailure, recordSuccess } from './state'
 
 interface Work {
   at: number
   count: number | null
   writes: D1PreparedStatement[]
+  pending?: boolean
 }
 
 async function discover(db: D1Database, request: Scrape): Promise<Work> {
@@ -122,16 +123,23 @@ async function listPage(db: D1Database, request: Scrape, job: ListJob): Promise<
   return { at, count: page.cards.length, writes }
 }
 
-async function detail(db: D1Database, request: Scrape, id: number, now: number): Promise<Work> {
-  const item = await db.prepare('SELECT auction_id, lot_number, ends_at, detailed_at FROM items WHERE id = ?')
-    .bind(id).first<{ auction_id: string; lot_number: number | null; ends_at: number | null; detailed_at: number | null }>()
-  if (!item || item.detailed_at !== null) return { at: now, count: null, writes: [] }
+interface DetailTarget { auction_id: string; lot_number: number | null; ends_at: number | null }
+
+async function fetchDetail(request: Scrape, id: number, item: DetailTarget) {
   if (item.lot_number === null) throw new Error('Missing lot number for object detail')
   const { text, receivedAt: at } = await request(objectPath(item.auction_id, item.lot_number))
   const parsed = parseObjectDetail(text, item.ends_at ?? at)
   if (parsed.id !== id || parsed.auctionId !== item.auction_id || parsed.lotNumber !== item.lot_number) {
     throw new Error('Unexpected object detail identity')
   }
+  return { parsed, at }
+}
+
+async function detail(db: D1Database, request: Scrape, id: number, now: number): Promise<Work> {
+  const item = await db.prepare('SELECT auction_id, lot_number, ends_at, detailed_at FROM items WHERE id = ?')
+    .bind(id).first<DetailTarget & { detailed_at: number | null }>()
+  if (!item || item.detailed_at !== null) return { at: now, count: null, writes: [] }
+  const { parsed, at } = await fetchDetail(request, id, item)
   const root = parsed.categories[0]?.id ?? null
   const leaf = parsed.categories.at(-1)?.id ?? null
   const { regnr, warningTags } = extractDescriptionMetadata(parsed.description)
@@ -153,19 +161,38 @@ async function detail(db: D1Database, request: Scrape, id: number, now: number):
   return { at, count: 1, writes }
 }
 
+async function confirmOutcome(db: D1Database, request: Scrape, id: number, lease: Lease, now: number): Promise<Work> {
+  const item = await db.prepare(`
+    SELECT auction_id, lot_number, ends_at FROM items WHERE id = ? AND status = 'closed' AND outcome = 'unknown'
+  `).bind(id).first<DetailTarget>()
+  if (!item) return { at: now, count: null, writes: [] }
+  const { parsed, at } = await fetchDetail(request, id, item)
+  if (parsed.outcome === 'unknown') return { at, count: null, writes: [], pending: true }
+  return {
+    at, count: 1,
+    writes: [db.prepare(`
+      UPDATE items SET outcome = ? WHERE id = ? AND status = 'closed' AND outcome = 'unknown' AND ends_at IS ?
+      AND EXISTS (SELECT 1 FROM jobs WHERE id = ? AND lease_token = ?)
+    `).bind(parsed.outcome, id, item.ends_at, lease.id, lease.token)],
+  }
+}
+
 export async function crawl(db: D1Database, request: Scrape = scrape, now = Date.now): Promise<void> {
   const tick = now()
   await enqueue(db, [{ kind: 'discover' }], tick).run()
   const lease = await claim(db, tick)
   if (!lease) return
   const job = lease.job
+  const canRetry = job.kind !== 'outcome' || lease.attempts + 1 < OUTCOME_ATTEMPTS
   try {
     const work = job.kind === 'discover' ? await discover(db, request)
-      : job.kind === 'detail' ? await detail(db, request, job.id, tick) : await listPage(db, request, job)
+      : job.kind === 'detail' ? await detail(db, request, job.id, tick)
+      : job.kind === 'outcome' ? await confirmOutcome(db, request, job.id, lease, tick) : await listPage(db, request, job)
     const status = work.count === null ? [] : [recordSuccess(db, job.kind, work.at, work.count)]
-    await db.batch([...work.writes, ...status, finish(db, lease, work.at)])
+    const complete = work.pending && canRetry ? retry(db, lease, work.at) : finish(db, lease, work.at)
+    await db.batch([...work.writes, ...status, complete])
   } catch (error) {
     const at = now()
-    await db.batch([recordFailure(db, job.kind, at, error), retry(db, lease, at)])
+    await db.batch([recordFailure(db, job.kind, at, error), canRetry ? retry(db, lease, at) : finish(db, lease, at)])
   }
 }

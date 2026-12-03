@@ -17,6 +17,8 @@ export interface ItemEvent {
   endsAt: number | null
 }
 
+export type ItemOutcome = 'sold' | 'unsold' | 'unknown'
+
 export interface SearchableItem {
   title: string | null
   description: string | null

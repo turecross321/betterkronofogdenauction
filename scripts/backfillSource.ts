@@ -35,13 +35,14 @@ export async function writeAtomically(path: string, data: Buffer | string): Prom
   await rename(temporary, path)
 }
 
-export async function createBackfillSource(cacheDir: string, offline: boolean) {
-  await mkdir(cacheDir, { recursive: true })
+export async function createBackfillSource(cacheDir: string, mode: 'live' | 'fixtures' | 'cache-only') {
+  if (mode !== 'cache-only') await mkdir(cacheDir, { recursive: true })
   let nextRequestAt = 0
 
   async function download(path: string, origin = ORIGIN): Promise<Buffer> {
     const url = scrapeUrl(path, origin)
-    if (offline) return fixtureResponse(url)
+    if (mode === 'fixtures') return fixtureResponse(url)
+    if (mode === 'cache-only') throw new Error(`Network disabled for cache replay: ${url.href}`)
     const wait = nextRequestAt - performance.now()
     if (wait > 0) await delay(wait)
     nextRequestAt = performance.now() + 1_000
@@ -64,10 +65,12 @@ export async function createBackfillSource(cacheDir: string, offline: boolean) {
     if (existing) {
       try {
         return await parse(existing)
-      } catch {
+      } catch (error) {
+        if (mode === 'cache-only') throw error
         // Validate again on resume so a damaged cache entry can be repaired.
       }
     }
+    if (mode === 'cache-only') throw new Error(`Missing cached response: ${url.href}`)
     const bytes = await load()
     const parsed = await parse(bytes)
     await writeAtomically(cachePath, bytes)

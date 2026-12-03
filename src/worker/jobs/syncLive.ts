@@ -53,6 +53,10 @@ export async function syncLive(db: D1Database, request: Scrape = scrape, now = D
         ON CONFLICT(id) DO UPDATE SET
           bid = excluded.bid, start_price = excluded.start_price, under_reserve = excluded.under_reserve,
           buy_now = excluded.buy_now, stop_level = excluded.stop_level,
+          outcome = CASE WHEN items.status = 'closed' AND excluded.ends_at > ?1
+            THEN 'unknown' ELSE items.outcome END,
+          final_price = CASE WHEN items.status = 'closed' AND excluded.ends_at > ?1
+            THEN NULL ELSE items.final_price END,
           ends_at = CASE
             WHEN excluded.ends_at = ?1 THEN MIN(COALESCE(items.ends_at, ?1), ?1)
             WHEN items.ends_at IS NULL OR ABS(items.ends_at - excluded.ends_at) > ?3

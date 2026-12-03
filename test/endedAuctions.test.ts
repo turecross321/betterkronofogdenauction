@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, it, vi } from 'vitest'
-import { itemSql } from '../scripts/backfillSql'
+import { auctionSql, itemSql, readExportedAuction } from '../scripts/backfillSql'
 import { parseEndResultPath, parseEndResultPdf } from '../scripts/endResult'
 import { extractDescriptionMetadata } from '../src/shared/description'
+import { carInfoUrl } from '../src/shared/links'
 import { ftsSearchPhrase, normalizeSearchText } from '../src/shared/searchText'
 import { scrape, scrapeUrl } from '../src/worker/scraper/fetcher'
 import { parseObjectDetail } from '../src/worker/scraper/objectDetail'
@@ -53,6 +54,16 @@ it('extracts vehicle registration and warning tags from ended detail description
   expect(extractDescriptionMetadata('Reg.nr: abc 12d. Frakt erbjuds. Objektet är testat.')).toEqual({
     regnr: 'ABC12D', warningTags: [],
   })
+  expect(extractDescriptionMetadata('Registreringsnummer: AB12 CDE').regnr).toBeNull()
+  expect(carInfoUrl('ABC12D')).toBe('https://www.car.info/sv-se/license-plate/S/ABC12D')
+  expect(carInfoUrl('ABC12D/7')).toBeNull()
+  expect(carInfoUrl('ABC12D\n')).toBeNull()
+  expect(carInfoUrl('AB12CDE')).toBeNull()
+})
+
+it('recovers the cached catalogue identity from a previous SQL export', () => {
+  const auction = { id: auctionId, title: "Luleå's auction", status: 'ended', itemCount: 5 } as const
+  expect(readExportedAuction(auctionSql(auction, endsAt))).toEqual(auction)
 })
 
 it('indexes existing titles, follows archive updates and accepts all console spellings', () => {
@@ -64,6 +75,7 @@ it('indexes existing titles, follows archive updates and accepts all console spe
       INSERT INTO items(id, auction_id, title, bid, ends_at, status, first_seen)
       VALUES (117027, '${auctionId}', 'Old title PS5', 12345, 99, 'active', 42);`)
     migrate('0002_ended_auctions.sql')
+    migrate('0004_item_outcome.sql')
 
     const search = (text: string) => db.prepare('SELECT rowid FROM items_fts WHERE items_fts MATCH ?').all(ftsSearchPhrase(text))
     for (const alias of ['playstation 5', 'PLAYSTATION5', 'PS5']) {
@@ -80,9 +92,13 @@ it('indexes existing titles, follows archive updates and accepts all console spe
     expect(search('PS5')).toEqual([])
     expect(search('orion')).toEqual([{ rowid: 117027 }])
     expect(search('renovering')).toEqual([{ rowid: 117027 }])
-    expect(db.prepare('SELECT bid, final_price, first_seen, ends_at, status FROM items').get()).toEqual({
-      bid: 12345, final_price: 15000, first_seen: 42, ends_at: 99, status: 'closed',
+    const stored = () => db.prepare('SELECT bid, final_price, first_seen, ends_at, status, outcome FROM items').get()
+    expect(stored()).toEqual({
+      bid: 12345, final_price: 15000, first_seen: 42, ends_at: 99, status: 'closed', outcome: 'sold',
     })
+    db.exec(itemSql(card, { ...detail, outcome: 'unsold' }, null, null, endsAt, 102))
+    db.exec(itemSql(card, null, null, null, endsAt, 103))
+    expect(stored()).toMatchObject({ outcome: 'unsold', final_price: null, bid: 12345 })
   } finally {
     db.close()
   }
