@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { warningTags, type FeedFacets } from '../shared/feed'
 import { searchFromParams, searchParams, type SavedSearch, type SearchForm } from '../shared/savedSearch'
@@ -19,6 +19,17 @@ function message(error: unknown): Message {
   }
 }
 
+// Seconds left before a send button may be used again.
+function useCooldown(duration: number) {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    if (!seconds) return
+    const timer = setTimeout(() => setSeconds(seconds - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [seconds])
+  return [seconds, () => setSeconds(duration)] as const
+}
+
 const searchFields = { name: 'searchName', q: 'searchWords', exclude: 'excludedWords' } as const
 
 export function Login({ token, onToken, onSignIn, language, local, siteKey, dark }: {
@@ -33,6 +44,7 @@ export function Login({ token, onToken, onSignIn, language, local, siteKey, dark
   const [error, setError] = useState<Message>()
   const [challenge, setChallenge] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [wait, startWait] = useCooldown(60)
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
@@ -48,6 +60,7 @@ export function Login({ token, onToken, onSignIn, language, local, siteKey, dark
         const result = await accountRequest<{ loginLink?: string }>('auth/request', 'POST', { email, language, turnstileToken: challenge })
         setLink(result.loginLink)
         setSent(true)
+        startWait()
       }
     } catch (failure) {
       setError(message(failure))
@@ -72,9 +85,11 @@ export function Login({ token, onToken, onSignIn, language, local, siteKey, dark
       </label>}
       {!token && siteKey && <Turnstile key={attempt} siteKey={siteKey} language={language} dark={dark}
         onToken={setChallenge} onError={() => setError('challenge_failed')} />}
-      <button className="action" disabled={busy || (!token && Boolean(siteKey) && !challenge)}>{t(token ? 'confirmSignIn' : 'sendLink')}</button>
+      <button className="action" disabled={busy || (!token && (wait > 0 || (Boolean(siteKey) && !challenge)))}>
+        {token ? t('confirmSignIn') : busy ? t('sendingMail') : wait > 0 ? t('resendIn', { seconds: wait }) : t('sendLink')}
+      </button>
     </form>
-    {sent && <p role="status">{t('linkRequested')}</p>}
+    {sent && <p className="mail-sent" role="status">{t('linkRequested', { email })}</p>}
     {link && <a className="text-button" href={link} onClick={event => {
       event.preventDefault()
       onToken(new URLSearchParams(new URL(link).hash.slice(1)).get('login'))
@@ -248,6 +263,7 @@ export function AccountPanel({ email, local, onSignOut, onDelete }: {
   const queryClient = useQueryClient()
   const [notice, setNotice] = useState<{ key: Message; error: boolean }>()
   const [busy, setBusy] = useState(false)
+  const [testWait, startTestWait] = useCooldown(30)
   const searches = useQuery({
     queryKey: ['saved-searches', email],
     queryFn: ({ signal }) => fetchJson<SavedSearch[]>('/api/account/searches', signal),
@@ -289,15 +305,18 @@ export function AccountPanel({ email, local, onSignOut, onDelete }: {
     </div>
     <div className="account-actions">
       <button className="text-button" type="button" onClick={() => navigate({ account: 'new' })}>{t('saveSearch')}</button>
-      <button className="text-button" type="button" disabled={busy}
-        onClick={() => void change(() => accountRequest('account/test-mail', 'POST'), 'testMailSent')}>{t('sendTestMail')}</button>
+      <button className="text-button" type="button" disabled={busy || testWait > 0}
+        onClick={() => void change(async () => {
+          await accountRequest('account/test-mail', 'POST')
+          startTestWait()
+        }, 'testMailSent')}>{testWait > 0 ? t('resendIn', { seconds: testWait }) : t('sendTestMail')}</button>
       <button className="text-button" type="button" disabled={busy}
         onClick={() => void change(onSignOut)}>{t('signOut')}</button>
       <button className="text-button account-error" type="button" disabled={busy} onClick={() => {
         if (window.confirm(t('deleteAccountConfirm'))) void change(onDelete)
       }}>{t('deleteAccount')}</button>
     </div>
-    {notice && <p className={notice.error ? 'account-error' : ''} role={notice.error ? 'alert' : 'status'}>{t(notice.key)}</p>}
+    {notice && <p className={notice.error ? 'account-error' : 'mail-sent'} role={notice.error ? 'alert' : 'status'}>{t(notice.key)}</p>}
     {preferences.data && <DealAlertEditor
       key={saved.map(search => search.id).join(',')} value={preferences.data}
       searches={saved} categories={facets.data?.categories ?? []} local={local}

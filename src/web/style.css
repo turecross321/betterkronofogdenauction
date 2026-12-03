@@ -318,3 +318,5 @@ html:has(dialog[open]) { overflow: hidden; }
   .search { padding-inline: 10px; gap: 8px; }
   .filter-bottom { flex-wrap: wrap; }
 }
+
+.mail-sent { border: 2px solid var(--accent); border-radius: .75rem; padding: .75rem 1rem; font-weight: 600; overflow-wrap: anywhere; }

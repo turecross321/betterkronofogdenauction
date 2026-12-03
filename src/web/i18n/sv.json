@@ -1,5 +1,5 @@
 {
-  "unofficial": "Inofficiell. Ingen koppling till Kronofogden.",
+  "unofficial": "Ett inofficiellt verktyg. Kronofogden håller i auktionerna och hanterar budgivningen.",
   "privacy": "Integritet",
   "signUpConsent": "När du begär en länk godkänner du att vi använder din e-postadress för att logga in dig och skapa ett konto när du bekräftar. Läs hur vi hanterar dina uppgifter i vår integritetstext.",
   "privacyAccount": "Du kan titta på auktioner utan konto. När du bekräftar en inloggningslänk sparar vi din e-postadress, ditt språk och dina kontoinställningar. Vi sparar dina sökningar, favoriter, maxbud och privata värderingar samt utskickshistorik för att undvika dubbletter. Tidpunkten för senaste besöket, en eventuell hempunkt på kartan och egna söknamn för fordon sparas i din webbläsare.",
@@ -147,13 +147,12 @@
   "syncUnavailable": "Uppdateringsstatus saknas",
   "syncFailure": "{count} uppdateringar i rad misslyckades",
   "oneSyncFailure": "1 uppdatering misslyckades",
-  "unofficial": "Ett inofficiellt verktyg. Kronofogden håller i auktionerna och hanterar budgivningen.",
   "signIn": "Logga in",
   "signOut": "Logga ut",
   "confirmSignIn": "Bekräfta inloggningen",
   "emailAddress": "Mejladress",
   "sendLink": "Skicka inloggningslänk",
-  "linkRequested": "Du får snart ett mejl med en inloggningslänk. Kontrollera även skräpposten.",
+  "linkRequested": "✓ E-post på väg till {email}. Det kan ta någon minut, kontrollera även skräpposten. Länken gäller i 15 minuter.",
   "openLocalLink": "Öppna lokal inloggningslänk",
   "requestAnother": "Be om en ny länk",
   "backToFeed": "Tillbaka till flödet",
@@ -258,5 +257,7 @@
   "calendar": "Lägg till i kalendern",
   "auctionEnd": "Auktionsslut",
   "similarSales": "Liknande tidigare försäljningar",
-  "noSimilarSales": "Inga bekräftade försäljningar matchar objektet tillräckligt nära."
+  "noSimilarSales": "Inga bekräftade försäljningar matchar objektet tillräckligt nära.",
+  "sendingMail": "Skickar …",
+  "resendIn": "Skicka igen om {seconds} s"
 }

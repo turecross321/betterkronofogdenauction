@@ -8,6 +8,7 @@ import { emailAddress } from '../mail/smtp'
 export type App = { Bindings: Env; Variables: { account: Account | null } }
 const cookie = 'auction_session'
 const sessionLifetime = 30 * day
+const resendCooldown = 60_000
 const linkLifetime = 15 * 60_000
 const encoder = new TextEncoder()
 const hash = async (value: string) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))))
@@ -136,7 +137,7 @@ authApi.post('/request', async c => {
     env.DB.prepare(`
       INSERT INTO login_limits SELECT ?1, ?2, 1 WHERE changes() = 1
       ON CONFLICT(key) DO UPDATE SET expires_at = ?2
-    `).bind(key, now + linkLifetime),
+    `).bind(key, now + resendCooldown),
     env.DB.prepare(`
       INSERT INTO login_limits SELECT ?1, ?2, 1 WHERE ?1 IS NOT NULL AND changes() = 1
       ON CONFLICT(key) DO UPDATE SET count = count + 1
@@ -156,9 +157,10 @@ authApi.post('/request', async c => {
     console.error('Login email could not be sent')
     return null
   })
-  if (localLink) return c.json({ ok: true, loginLink: await sending }, 202)
-  c.executionCtx.waitUntil(sending)
-  return c.json({ ok: true }, 202)
+  // Wait for the mail server, so the page never claims success when sending failed.
+  const delivered = await sending
+  if (!delivered) return c.json({ error: 'mail_unavailable' }, 503)
+  return c.json(localLink ? { ok: true, loginLink: delivered } : { ok: true }, 202)
 })
 
 authApi.post('/confirm', async c => {

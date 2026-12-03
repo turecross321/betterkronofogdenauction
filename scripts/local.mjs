@@ -163,6 +163,8 @@ async function main() {
   await run(vite, ['build'])
 
   const server = run(wrangler, ['dev', ...local, '--ip', '127.0.0.1', '--port', String(port),
+    // Without this, Wrangler presents local requests as coming from the production route's hostname.
+    '--local-upstream', `127.0.0.1:${port}`,
     '--test-scheduled', '--show-interactive-dev-session=false', '--var', 'LOCAL_SYNC:1',
     '--var', `PUBLIC_URL:http://127.0.0.1:${port}`,
     '--var', `LOCAL_PORT:${port}`, '--var', `LOCAL_NO_SCRAPE:${values['no-sync'] ? '1' : '0'}`], { env })
