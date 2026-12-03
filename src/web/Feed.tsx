@@ -153,7 +153,7 @@ function SyncIndicator({ locale }: { locale: Locale }) {
   const last = Math.max(0, ...(status.data?.sync.map(source => source.last_success_at ?? 0) ?? []))
   const failures = status.data?.sync.reduce((sum, source) => sum + source.consecutive_failures, 0) ?? 0
   if (status.isPending) return null
-  return <p className="sync" role="status">
+  return <p className={failures || status.isError || !last ? 'sync' : 'sync healthy'} role="status">
     <span className={`sync-dot ${failures || status.isError ? 'issue' : last ? 'ok' : ''}`} aria-hidden="true" />
     {last ? t('synced', { date: recentTimestamp(last) }) : !failures && !status.isError ? t('syncPending') : null}
     {(status.isError || failures > 0) && <>{last > 0 && ' · '}{t(status.isError ? 'syncUnavailable' : 'syncFailure')}</>}
@@ -286,7 +286,7 @@ export function Feed({ language, local, header, account }: { language: Language;
       <div ref={above}>
         {header}
         <BrowseNav local={local} />
-        <section className="hero">
+        <section className={deals ? 'hero' : 'hero feed-hero'}>
           <h1>{t(deals ? 'dealsTitle' : 'heading')}</h1>
           <p className={deals ? undefined : 'feed-intro'}>{t(deals ? 'dealsIntro' : 'intro')}</p>
           {deals && <p className="hero-note">{t('dealsFeesNote')}</p>}
@@ -314,13 +314,13 @@ export function Feed({ language, local, header, account }: { language: Language;
           </button>
         </div>
         {showFilters && <FilterPanel status={status} params={params} t={t} />}
-        <div className="results-bar">
+        <div className={filtered ? 'results-bar filtered' : 'results-bar'}>
           <div className="results-text">
             <SyncIndicator locale={local} />
             {summary && <Summary summary={summary} locale={local} showOutcomes={status !== 'active'} />}
           </div>
           <div className="account-actions">
-            <button className="button secondary" type="button" onClick={() => navigate({ account: 'new' })}>{t('watchSearch')}</button>
+            <button className="button secondary watch-search" type="button" onClick={() => navigate({ account: 'new' })}>{t('watchSearch')}</button>
             <label className="sort"><span>{t('sort')}</span>
               <select value={nearest ? 'distance' : sort} onChange={event => navigate({ sort: event.currentTarget.value })}>
                 {sorts.map(value => <option key={value} value={value}>{t(status === 'ended' && (value === 'price-asc' || value === 'price-desc')

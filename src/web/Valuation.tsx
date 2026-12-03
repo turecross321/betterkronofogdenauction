@@ -92,7 +92,7 @@ export function ValuationBox({ item, locale }: { item: FeedDetail; locale: Local
       </details>
     </>
   }
-  return <section className="valuation-box" aria-labelledby="valuation-title">
+  return <section className={market ? 'valuation-box' : 'valuation-box unvalued'} aria-labelledby="valuation-title">
     <h3 id="valuation-title">{t('valuationEstimate')}</h3>
     {body}
   </section>

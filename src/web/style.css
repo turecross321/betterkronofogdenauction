@@ -569,3 +569,49 @@ button.detail-photo:disabled { cursor: default; }
   .swipe-photo { height: 38vh; }
 }
 @media (hover: none) { .swipe-keys { display: none; } }
+
+/* Phones: one header row, the auctions as close to the top as possible, and quieter cards. */
+@media (max-width: 599px) {
+  .site-header { min-height: 56px; gap: 6px; flex-wrap: nowrap; }
+  .site-header .brand { min-width: 0; gap: 7px; font-size: .9rem; white-space: nowrap; overflow: hidden; }
+  .site-header .brand-icon { padding: 7px; }
+  .site-header .preferences { flex-wrap: nowrap; gap: 4px; flex: none; }
+  .site-header .account-nav { font-size: .85rem; white-space: nowrap; }
+  .site-header .language { padding: 0; border: 0; background: none; gap: 0; }
+  .site-header .language button { min-width: 28px; font-size: .75rem; }
+  .site-header .theme { width: 32px; min-width: 32px; height: 32px; min-height: 32px; border: 0; background: none; }
+  .browse-nav { margin-bottom: 4px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  /* Kept for screen readers; the header already says where we are. */
+  .hero.feed-hero { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+  .controls { margin-top: 8px; gap: 6px; }
+  .controls .status-switch { padding: 0; border: 0; background: none; gap: 4px; }
+  .controls .status-switch button { flex: none; min-height: 34px; padding-inline: 12px; border-radius: 999px; font-size: .85rem; }
+  .controls .search, .controls .filter-button { min-height: 42px; }
+  .controls .search input { height: 40px; }
+  .controls .filter-button { font-size: .9rem; }
+  .results-bar { margin-block: 6px 10px; gap: 4px; }
+  .results-bar .results-text:has(> .sync.healthy:only-child) { display: none; }
+  .results-bar .sync.healthy { display: none; }
+  .results-bar .account-actions { flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
+  .results-bar .watch-search { display: none; }
+  .results-bar.filtered .watch-search { display: inline-flex; align-items: center; order: 2; min-height: 34px; padding: 4px 10px; font-size: .82rem; white-space: nowrap; }
+  .results-bar .account-actions .sort { flex: 0 1 auto; margin: 0; }
+  .results-bar .sort span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .results-bar .sort select { flex: none; min-height: 34px; padding-block: 4px; border: 0; background-color: transparent; padding-left: 0; font-size: .85rem; color: var(--muted); }
+  .lot-actions { gap: 0; margin: 0 4px 4px; border-top: 1px solid var(--line); padding-top: 2px; }
+  .lot-actions .car-info { flex: 1 1 0; min-height: 34px; border: 0; background: none; color: var(--accent); font-weight: 600; font-size: .78rem; }
+  .lot-actions .car-info strong { display: none; }
+  .card-estimate { min-height: 0; margin-top: 4px; }
+  .card-estimate.muted { font-size: .72rem; opacity: .75; }
+  .lot-image .timing { font-size: .75rem; font-weight: 600; }
+  .card-warning { font-size: .72rem; }
+  .valuation-box.unvalued { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 0; border: 0; border-block: 1px solid var(--line); border-radius: 0; background: none; }
+  .valuation-box.unvalued .valuation-headline { font-size: .9rem; font-weight: 600; color: var(--muted); }
+  .valuation-box.unvalued p:not(.valuation-headline) { display: none; }
+  .more-like a { border: 0; padding: 0; min-height: 28px; margin-right: 8px; }
+}
+@media (max-width: 599px) {
+  .lot-text h2 { min-height: 0; }
+  .results-bar .account-actions { justify-content: flex-end; }
+  .results-bar .sort select { padding-right: 2px; text-align: right; }
+}
