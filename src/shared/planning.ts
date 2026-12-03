@@ -2,6 +2,7 @@ import type { FeedItem } from './feed'
 import type { Point } from './types'
 
 export interface MailPreferences {
+  mailOptOut: boolean
   favoriteEndMinutes: number
   digestEnabled: boolean
 }

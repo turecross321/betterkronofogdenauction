@@ -5,14 +5,16 @@ import { Feed } from './Feed'
 import { BrowseNav } from './BrowseNav'
 import { FavoritesPage } from './Favorites'
 import { LotCard, LotDialog } from './ItemView'
+import { Privacy, Unsubscribe } from './Privacy'
+import { setHomePoint } from './homePoint'
 import { locale, type Language } from './i18n'
 import { accountRequest, fetchJson, navigate, useParams } from './navigation'
 
-interface Session { browseOpen: boolean; account: { email: string; language: Language } | null }
+interface Session { turnstileSiteKey: string | null; account: { email: string; language: Language } | null }
 const colours = '(prefers-color-scheme: dark)'
 const sessionKey = ['session']
 const MapPage = lazy(() => import('./MapPage'))
-const fragmentToken = () => new URLSearchParams(location.hash.slice(1)).get('login')
+const fragmentToken = (key: string) => new URLSearchParams(location.hash.slice(1)).get(key)
 
 export function App() {
   const params = useParams()
@@ -27,7 +29,8 @@ export function App() {
   const local = useMemo(() => locale(language), [language])
   const { t } = local
   const [systemDark, setSystemDark] = useState(() => matchMedia(colours).matches)
-  const [token, setToken] = useState(fragmentToken)
+  const [token, setToken] = useState(() => fragmentToken('login'))
+  const [unsubscribe, setUnsubscribe] = useState(() => fragmentToken('unsubscribe'))
   const [preferenceError, setPreferenceError] = useState(false)
   const theme = params.get('theme')
   const dark = theme === null ? systemDark : theme === 'dark'
@@ -40,13 +43,15 @@ export function App() {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     document.documentElement.lang = language
-    document.title = t('heading')
+    document.title = t('brand') + ' · ' + t('unofficial')
   }, [dark, language, t])
   useEffect(() => {
     const readFragment = () => {
-      const value = fragmentToken()
-      if (!value) return
-      setToken(value)
+      const value = fragmentToken('login')
+      const optOut = fragmentToken('unsubscribe')
+      if (!value && !optOut) return
+      if (value) setToken(value)
+      if (optOut) setUnsubscribe(optOut)
       history.replaceState(history.state, '', location.pathname + location.search)
     }
     readFragment()
@@ -70,7 +75,7 @@ export function App() {
   const accountPage = params.has('account')
   const view = params.get('view')
   const detail = params.get('item')
-  const signInPage = Boolean(token || params.has('login') || (!account && (view === 'favorites' || accountPage || !session.data?.browseOpen)))
+  const signInPage = Boolean(token || params.has('login') || (!account && (view === 'favorites' || accountPage)))
   const header = <header className="site-header">
     <div className="brand"><div className="brand-icon" aria-hidden="true"><i /><i /><i /></div>{t('brand')}</div>
     <div className="preferences">
@@ -84,8 +89,37 @@ export function App() {
         onClick={() => navigate({ theme: dark ? 'light' : 'dark' }, true)}>{dark ? '☼' : '◐'}</button>
     </div>
   </header>
-  const pageHeader = <>{header}{preferenceError && <p className="account-error" role="alert">{t('account_error')}</p>}</>
-  if (session.data && !signInPage && !accountPage && (view === 'favorites' || view === 'map')) return <>
+  const pageHeader = <>{header}<p className="site-disclaimer">{t('unofficial')}</p>
+    {preferenceError && <p className="account-error" role="alert">{t('account_error')}</p>}</>
+  const footer = <footer className="container site-footer">
+    <span>{t('unofficial')}</span>
+    <a href="?view=privacy" onClick={event => {
+      event.preventDefault()
+      navigate({ view: 'privacy', account: null, login: null, item: null })
+    }}>{t('privacy')}</a>
+  </footer>
+  const endSession = async (remove = false) => {
+    await (remove ? accountRequest('account/profile', 'DELETE') : accountRequest('auth/logout', 'POST'))
+    if (remove) {
+      setHomePoint(null)
+      try {
+        for (const key of Object.keys(localStorage)) {
+          if (key === 'auction-home-point' || key === 'auction-feed-last-visit' || key.startsWith('auction-vehicle-name:')) {
+            localStorage.removeItem(key)
+          }
+        }
+      } catch { /* Storage can be disabled by the browser. */ }
+    }
+    queries.setQueryData<Session>(sessionKey, current => current && { ...current, account: null })
+    queries.removeQueries({ predicate: query => query.queryKey[0] !== sessionKey[0] })
+    navigate({ account: null, login: null, view: null, item: null }, true)
+  }
+  if (view === 'privacy' || view === 'unsubscribe') return <>
+    <main className="container">{pageHeader}{view === 'privacy' ? <Privacy local={local} />
+      : <Unsubscribe key={unsubscribe} token={unsubscribe} local={local} />}</main>
+    {footer}
+  </>
+  if (!signInPage && !accountPage && (view === 'favorites' || view === 'map')) return <>
     <main className="container">
       {pageHeader}
       <BrowseNav local={local} />
@@ -94,22 +128,22 @@ export function App() {
           renderCard={item => <LotCard item={item} locale={local} account={account.email} isNew={false} />} />}
     </main>
     {detail && <LotDialog key={detail} id={detail} locale={local} language={language} account={account?.email} />}
+    {footer}
   </>
-  if (session.data && !signInPage && !accountPage) return <Feed language={language} local={local} header={pageHeader} account={account?.email} />
-  return <main className="container">
+  if (!signInPage && !accountPage) return <>
+    <Feed language={language} local={local} header={pageHeader} account={account?.email} />
+    {footer}
+  </>
+  return <><main className="container">
     {pageHeader}
     {session.isPending ? <p className="notice" role="status">{t('loading')}</p>
       : session.isError ? <p className="notice" role="alert">{t('account_error')}{' '}
         <button className="text-button" onClick={() => void session.refetch()}>{t('retry')}</button>
-      </p> : signInPage ? <Login token={token} onToken={setToken} language={language} local={local}
-        browseOpen={Boolean(session.data?.browseOpen)} onSignIn={async () => {
+      </p> : signInPage ? <Login token={token} onToken={setToken} language={language} local={local} dark={dark}
+        siteKey={session.data?.turnstileSiteKey ?? null} onSignIn={async () => {
           await queries.invalidateQueries({ queryKey: sessionKey })
           navigate({ login: null }, true)
-        }} /> : account && <AccountPanel email={account.email} local={local} onSignOut={async () => {
-        await accountRequest('auth/logout', 'POST')
-        queries.setQueryData<Session>(sessionKey, current => current && { ...current, account: null })
-        queries.removeQueries({ predicate: query => query.queryKey[0] !== sessionKey[0] })
-        navigate({ account: null, login: null, view: null }, true)
-      }} />}
-  </main>
+        }} /> : account && <AccountPanel email={account.email} local={local}
+        onSignOut={() => endSession()} onDelete={() => endSession(true)} />}
+  </main>{footer}</>
 }

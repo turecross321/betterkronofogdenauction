@@ -101,6 +101,12 @@ select {
 
 .container { width: min(100% - 48px, 1240px); margin-inline: auto; }
 .site-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 74px; }
+.site-disclaimer, .site-footer { color: var(--muted); font-size: .82rem; }
+.site-disclaimer { margin: 0 0 12px; }
+.site-footer { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding-block: 18px; border-top: 1px solid var(--line); }
+.site-footer a, .privacy-panel a, .login-panel a { text-decoration: underline; }
+.privacy-panel { max-width: 46rem; margin-inline: auto; }
+.challenge { min-width: 0; width: 100%; }
 .brand, .preferences { display: flex; align-items: center; gap: 10px; }
 .brand { font-size: .96rem; font-weight: 720; letter-spacing: -.025em; }
 .brand-icon { display: grid; align-content: center; justify-items: start; gap: 3px; padding: 9px; background: var(--accent); color: var(--on-accent); border-radius: 9px; }

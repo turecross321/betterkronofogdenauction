@@ -47,7 +47,9 @@ export function FavoriteStar({ id, account, local }: { id: number; account: stri
       title={label} aria-pressed={saved} onClick={() => change.mutate({ method: saved ? 'DELETE' : 'PUT' })}>
       <span aria-hidden="true">{saved ? '★' : '☆'}</span>
     </button>
-    {change.isError && <span className="favorite-error" role="alert">{local.t('account_error')}</span>}
+    {change.isError && <span className="favorite-error" role="alert">
+      {local.t(change.error instanceof Error && change.error.message === 'favorite_limit' ? 'favorite_limit' : 'account_error')}
+    </span>}
   </>
 }
 

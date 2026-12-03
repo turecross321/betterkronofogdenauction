@@ -1,5 +1,6 @@
 import { searchParams } from '../../shared/savedSearch'
-import { nextMailDay, takeMailBudget } from '../api/auth'
+import { nextMailDay, takeMailBudget } from '../mail/budget'
+import { sendAccountMail } from '../mail/accountMail'
 import { currentPrice, filters } from '../api/filters'
 import { decodeSearch } from '../api/searches'
 import { configuredMailer, invited, publicOrigin, type Account, type Env } from '../environment'
@@ -39,7 +40,7 @@ async function scan(db: D1Database, watermark: number, now: number) {
     SELECT s.id, s.user_id, s.name, s.query, s.delivery, s.scan_event, s.revision,
       CASE WHEN s.delivery = 'digest' THEN MAX(s.start_event, u.digest_start_event) ELSE s.start_event END AS start_event
     FROM saved_searches s JOIN users u ON u.id = s.user_id
-    WHERE s.paused = 0 AND s.scan_event < ?
+    WHERE u.mail_opt_out = 0 AND s.paused = 0 AND s.scan_event < ?
       AND (s.delivery = 'instant' OR u.digest_enabled = 1)
     ORDER BY s.scanned_at, s.id LIMIT ${searchBatch}
   `).bind(watermark).all<Search>()
@@ -177,7 +178,7 @@ async function deliver(db: D1Database, origin: string, mailer: Mailer, due: Due[
   }
 
   try {
-    await mailer.send(alertMail(origin, matches))
+    if (!await sendAccountMail(db, user, origin, mailer, alertMail(origin, matches), matches[0].language)) return
   } catch {
     console.error('Alert email could not be sent')
     await db.prepare(`
@@ -202,7 +203,7 @@ async function sendDue(env: Env, now: number, mailer: Mailer | null) {
   const { results } = await db.prepare(`
     SELECT o.search_id, o.item_id, s.user_id, s.name, s.query, s.revision, u.email, u.language
     FROM alert_outbox o JOIN saved_searches s ON s.id = o.search_id JOIN users u ON u.id = s.user_id
-    WHERE o.due_at <= ? AND s.paused = 0 AND s.delivery = 'instant' ORDER BY o.due_at, o.search_id, o.item_id LIMIT ${deliveryBatch}
+    WHERE u.mail_opt_out = 0 AND o.due_at <= ? AND s.paused = 0 AND s.delivery = 'instant' ORDER BY o.due_at, o.search_id, o.item_id LIMIT ${deliveryBatch}
   `).bind(now).all<Due>()
   if (!results.length) return
   const origin = publicOrigin(env)
@@ -223,9 +224,9 @@ export async function runAlerts(env: Env, now = Date.now(), mailer = configuredM
   const state = await db.prepare(`
     UPDATE alert_state SET lease = ?1, lease_until = ?2 WHERE id = 1 AND lease_until <= ?3 AND (
       EXISTS (SELECT 1 FROM saved_searches s JOIN users u ON u.id = s.user_id
-        WHERE s.paused = 0 AND (s.delivery = 'instant' OR u.digest_enabled = 1) AND s.scan_event < alert_state.event)
+        WHERE u.mail_opt_out = 0 AND s.paused = 0 AND (s.delivery = 'instant' OR u.digest_enabled = 1) AND s.scan_event < alert_state.event)
       OR EXISTS (SELECT 1 FROM alert_outbox o JOIN saved_searches s ON s.id = o.search_id
-        WHERE o.due_at <= ?3 AND s.paused = 0 AND s.delivery = 'instant')
+        JOIN users u ON u.id = s.user_id WHERE u.mail_opt_out = 0 AND o.due_at <= ?3 AND s.paused = 0 AND s.delivery = 'instant')
     ) RETURNING event
   `).bind(lease, now + 90_000, now).first<{ event: number }>()
   if (!state) return

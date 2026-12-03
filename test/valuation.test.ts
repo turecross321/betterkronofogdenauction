@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { FeedDetail, FeedPage } from '../src/shared/feed'
 import { defaultDealPreferences, feePercentage, suggestedMaxBid } from '../src/shared/valuation'
 import worker from '../src/worker'
-import { takeMailBudget } from '../src/worker/api/auth'
+import { takeMailBudget } from '../src/worker/mail/budget'
 import type { Env } from '../src/worker/environment'
 import { runDealAlerts } from '../src/worker/jobs/dealAlerts'
 import { runValuations } from '../src/worker/jobs/valuate'
@@ -151,15 +151,15 @@ it('uses only an unambiguous Tradera leaf, persists quotas and drops estimates a
   expect(lookup).not.toHaveBeenCalled()
   env.TRADERA_APP_ID = 'fake-app'
   env.TRADERA_APP_KEY = 'fake-key'
-  lookup.mockResolvedValueOnce(Response.json([{ id: 5, name: 'iPhone', childCategories: [
-    { id: 6, name: 'iPhone', childCategories: [] },
+  lookup.mockResolvedValueOnce(Response.json([{ id: 5, name: 'Mobiltelefoner', childCategories: [
+    { id: 340186, name: 'iPhone iOS', childCategories: [] },
   ] }])).mockResolvedValueOnce(Response.json({ low: 1000, high: 1300, suggested: 1200, currency: 'SEK' }))
   await runValuations(env, true, lookup, clock)
   expect(String(lookup.mock.calls[0][0])).toBe('https://api.tradera.com/v4/categories')
   expect(new Headers(lookup.mock.calls[0][1]?.headers).get('X-App-Id')).toBe('fake-app')
   now += hour / 4
   await runValuations(env, true, lookup, clock)
-  expect(new URL(String(lookup.mock.calls[1][0])).searchParams.get('categoryId')).toBe('6')
+  expect(new URL(String(lookup.mock.calls[1][0])).searchParams.get('categoryId')).toBe('340186')
   const estimate = (await (await request('/api/items/1')).json()) as FeedDetail
   expect(estimate.estimate?.sources.tradera).toMatchObject({ value: 1200, sampleSize: null })
   env.TRADERA_APP_KEY = undefined
@@ -194,12 +194,25 @@ it('queues the earliest lots first, regenerates on detail arrival and clears on 
   expect(offline).not.toHaveBeenCalled()
 })
 
+it('uses the verified PS5 leaf on Workers without fetching the category tree', async () => {
+  const lot = { id: 1, title: 'PlayStation 5', category_id: '011', leaf_category_id: '1395575',
+    description: 'CFI-1216A', regnr: null, warning_tags: '[]' }
+  const lookup = vi.fn<typeof fetch>().mockResolvedValue(
+    Response.json({ low: 5750, high: 7902, suggested: 6701, currency: 'SEK' }))
+  const cloud = { DB: env.DB, TRADERA_APP_ID: 'fake-app', TRADERA_APP_KEY: 'fake-key' }
+  expect(await tradera(cloud, lot, lookup, clock)).toMatchObject({ low: 5750, high: 7902, value: 6701 })
+  expect(lookup).toHaveBeenCalledOnce()
+  const url = new URL(String(lookup.mock.calls[0][0]))
+  expect(url.pathname).toBe('/v4/pricing/suggestion')
+  expect(url.searchParams.get('categoryId')).toBe('1000006')
+})
+
 it('discards a Tradera response if a lot closes while the lookup is in flight', async () => {
   item(1, 'iPhone 12 128 GB')
   env.TRADERA_APP_ID = 'fake-app'
   env.TRADERA_APP_KEY = 'fake-key'
   sqlite.prepare("UPDATE valuation_providers SET cache = ?, cache_until = ? WHERE provider = 'tradera'")
-    .run(JSON.stringify([{ id: 6, name: 'iphone' }]), now + hour)
+    .run(JSON.stringify({ iphone: 340186 }), now + hour)
   const lookup = vi.fn<typeof fetch>().mockImplementation(async () => {
     sqlite.exec("UPDATE items SET status = 'closed' WHERE id = 1")
     return Response.json({ low: 1000, high: 1300, suggested: 1200, currency: 'SEK' })

@@ -2,11 +2,11 @@
 
 ## Context
 auktion.kronofogden.se splits items into auction rounds and 48-item pages, which makes browsing painful.
-We build a small invite-only site that mirrors the active items into one continuous feed, sends email
+We build an unofficial public site that mirrors the active items into one continuous feed, sends email
 alerts, and links back to the original item page for bidding. We never log in or bid on your behalf.
 
-Decisions made: free cloud hosting, you + friends, Swedish/English toggle, and all four extras
-(favorites, price history, map/distance, digest + deals). The project folder is empty (greenfield).
+Decisions made: free Cloudflare hosting, public browsing and registration, Swedish/English toggle, and all four extras
+(favorites, price history, map/distance, digest + deals). See [DEPLOY.md](DEPLOY.md) for the public launch setup.
 
 ## What I verified on their site (2026-12-03)
 | Source | Gives |
@@ -22,7 +22,7 @@ Pages are server-rendered, so no headless browser is needed. `robots.txt` does n
 **Caveat:** the start price in their HTML is obfuscated with hidden decoy digits, which suggests they
 do not want it scraped naively. We do not need to decode it, since the live data file has it in plain
 text. I have not reviewed their terms of use. We keep load low (about 1-2 requests per minute), keep
-the site invite-only, label it unofficial, and link back. If they block or object, the tool stops working.
+the site out of search indexes, label it unofficial, and link back. If they block or object, the tool stops working.
 
 ## Stack
 | Part | Choice | Why |
@@ -34,8 +34,8 @@ the site invite-only, label it unofficial, and link back. If they block or objec
 | Scheduling | One Cron Trigger, every minute | Drives scraping, alerts and digest |
 | Frontend | React + Vite + Tailwind, TanStack Query + Virtual | Fast infinite scroll |
 | Map | Leaflet + OpenStreetMap, Nominatim geocoding (cached) | Free, no API key |
-| Email | Brevo free tier behind a `Mailer` interface | Can send to friends without owning a domain (verify deliverability; with a domain, Resend is the swap) |
-| Login | Invite list + emailed magic link, signed cookie | No passwords |
+| Email | Gmail SMTP behind a `Mailer` interface | Reserved global and per-account recipient budgets |
+| Login | Public email magic links with Turnstile in the cloud | Optional invite restriction, no passwords |
 | Tests | Vitest, using saved HTML/`.ajax` fixtures | Catches their markup changing |
 
 ## Structure
@@ -116,8 +116,7 @@ me reviewing diffs and running tests after each step. Nothing is pushed without 
 
 ## What you will need to do
 - Create a free Cloudflare account and run `! npx wrangler login` (step 1).
-- Create a free Brevo account, verify a sender address, and set the API key with `wrangler secret put` (step 4).
-- Give me the email addresses to invite.
+- Set up a dedicated Gmail account and a Turnstile widget for the public custom domain.
 
 ## Verification
 - `npm test`: parsers against fixtures, query matching, alert de-duplication, year handling in dates.

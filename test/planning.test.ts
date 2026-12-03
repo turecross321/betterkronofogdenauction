@@ -6,7 +6,7 @@ import { calendarEvent } from '../src/shared/calendar'
 import { haversineKm, validPoint } from '../src/shared/query'
 import { searchFromParams } from '../src/shared/savedSearch'
 import worker from '../src/worker'
-import { takeMailBudget } from '../src/worker/api/auth'
+import { takeMailBudget } from '../src/worker/mail/budget'
 import type { Env } from '../src/worker/environment'
 import { runAlerts } from '../src/worker/jobs/alerts'
 import { runDigest } from '../src/worker/jobs/digest'
@@ -71,7 +71,7 @@ it('stars only for the signed-in account and offers active lots, pickup dates an
   })
   await request('account/favorites/1', 'DELETE')
   expect(await (await request('account/favorite-ids')).json()).toEqual({ 2: null })
-  expect(await (await request('account/mail-preferences')).json()).toEqual({ digestEnabled: false, favoriteEndMinutes: 120 })
+  expect(await (await request('account/mail-preferences')).json()).toEqual({ digestEnabled: false, favoriteEndMinutes: 120, mailOptOut: false })
 })
 
 it('reserves urgent budget and rechecks an extended end immediately before mailing', async () => {
@@ -227,6 +227,7 @@ it('dedupes pickup addresses, spaces requests, caches success and never retries 
   await Promise.all([runGeocoding(env.DB, true, winter, fetcher), runGeocoding(env.DB, true, winter, fetcher)])
   expect(fetcher).toHaveBeenCalledTimes(1)
   const [url, options] = fetcher.mock.calls[0]
+  expect(options?.redirect).toBe('manual')
   expect((url as URL).origin).toBe('https://nominatim.openstreetmap.org')
   expect((url as URL).searchParams.get('q')).toBe('Testgatan 1, Teststad')
   expect(new Headers(options?.headers).get('User-Agent')).toMatch(/BetterKronofogdenAuction/)

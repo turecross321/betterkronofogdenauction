@@ -7,11 +7,13 @@ import type { MailPreferences } from '../shared/planning'
 import { FacetSelect } from './Feed'
 import type { Language, Locale, Message } from './i18n'
 import { accountRequest, fetchJson, navigate, useParams } from './navigation'
+import { Turnstile } from './Turnstile'
 
 function message(error: unknown): Message {
   const key = error instanceof Error ? error.message : ''
   switch (key) {
     case 'mail_unavailable': case 'mail_failed': case 'mail_limit': case 'search_limit':
+    case 'challenge_failed': case 'account_limit': case 'rate_limited':
     case 'invalid_search': case 'invalid_link': case 'invalid_deal_preferences': return key
     default: return 'account_error'
   }
@@ -19,9 +21,9 @@ function message(error: unknown): Message {
 
 const searchFields = { name: 'searchName', q: 'searchWords', exclude: 'excludedWords' } as const
 
-export function Login({ token, onToken, onSignIn, language, browseOpen, local }: {
+export function Login({ token, onToken, onSignIn, language, local, siteKey, dark }: {
   token: string | null; onToken: (token: string | null) => void; onSignIn: () => Promise<void>;
-  language: Language; browseOpen: boolean; local: Locale
+  language: Language; local: Locale; siteKey: string | null; dark: boolean
 }) {
   const { t } = local
   const [email, setEmail] = useState('')
@@ -29,6 +31,8 @@ export function Login({ token, onToken, onSignIn, language, browseOpen, local }:
   const [sent, setSent] = useState(false)
   const [link, setLink] = useState<string>()
   const [error, setError] = useState<Message>()
+  const [challenge, setChallenge] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
@@ -41,7 +45,7 @@ export function Login({ token, onToken, onSignIn, language, browseOpen, local }:
         await onSignIn()
         onToken(null)
       } else {
-        const result = await accountRequest<{ loginLink?: string }>('auth/request', 'POST', { email, language })
+        const result = await accountRequest<{ loginLink?: string }>('auth/request', 'POST', { email, language, turnstileToken: challenge })
         setLink(result.loginLink)
         setSent(true)
       }
@@ -49,17 +53,26 @@ export function Login({ token, onToken, onSignIn, language, browseOpen, local }:
       setError(message(failure))
     } finally {
       setBusy(false)
+      if (!token && siteKey) {
+        setChallenge('')
+        setAttempt(previous => previous + 1)
+      }
     }
   }
   return <section className="account-panel login-panel">
     <h1>{t(token ? 'confirmSignIn' : 'signIn')}</h1>
-    {!token && <p>{t('inviteOnly')}</p>}
+    {!token && <p>{t('signUpConsent')}{' '}<a href="?view=privacy" onClick={event => {
+      event.preventDefault()
+      navigate({ view: 'privacy', login: null })
+    }}>{t('privacy')}</a></p>}
     <form className="account-form" onSubmit={submit}>
       {!token && <label className="field"><span>{t('emailAddress')}</span>
         <input type="email" name="email" autoComplete="email" required maxLength={254} value={email}
           onChange={event => setEmail(event.currentTarget.value)} />
       </label>}
-      <button className="action" disabled={busy}>{t(token ? 'confirmSignIn' : 'sendLink')}</button>
+      {!token && siteKey && <Turnstile key={attempt} siteKey={siteKey} language={language} dark={dark}
+        onToken={setChallenge} onError={() => setError('challenge_failed')} />}
+      <button className="action" disabled={busy || (!token && Boolean(siteKey) && !challenge)}>{t(token ? 'confirmSignIn' : 'sendLink')}</button>
     </form>
     {sent && <p role="status">{t('linkRequested')}</p>}
     {link && <a className="text-button" href={link} onClick={event => {
@@ -70,11 +83,15 @@ export function Login({ token, onToken, onSignIn, language, browseOpen, local }:
     }}>{t('openLocalLink')}</a>}
     {error && <p className="account-error" role="alert">{t(error)}</p>}
     <div className="account-actions">
+      {!token && siteKey && error === 'challenge_failed' && !challenge && <button className="text-button" onClick={() => {
+        setError(undefined)
+        setAttempt(previous => previous + 1)
+      }}>{t('retry')}</button>}
       {token && <button className="text-button" onClick={() => { onToken(null); setError(undefined) }}>{t('requestAnother')}</button>}
-      {browseOpen && <button className="text-button" onClick={() => {
+      <button className="text-button" onClick={() => {
         onToken(null)
         navigate({ login: null, account: null, view: null })
-      }}>{t('backToFeed')}</button>}
+      }}>{t('backToFeed')}</button>
     </div>
   </section>
 }
@@ -193,6 +210,7 @@ function FavoriteMailSettings({ value, local, onSave }: {
   const { t } = local
   const [minutes, setMinutes] = useState(String(value.favoriteEndMinutes))
   const [enabled, setEnabled] = useState(value.digestEnabled)
+  const [mailEnabled, setMailEnabled] = useState(!value.mailOptOut)
   const [notice, setNotice] = useState<Message>()
   const [busy, setBusy] = useState(false)
   return <form className="account-form deal-settings" onSubmit={async event => {
@@ -201,13 +219,15 @@ function FavoriteMailSettings({ value, local, onSave }: {
     setNotice(undefined)
     try {
       onSave(await accountRequest<MailPreferences>('account/mail-preferences', 'PUT', {
-        favoriteEndMinutes: Number(minutes), digestEnabled: enabled,
+        favoriteEndMinutes: Number(minutes), digestEnabled: enabled, mailOptOut: !mailEnabled,
       }))
       setNotice('saved')
     } catch (error) { setNotice(message(error)) }
     finally { setBusy(false) }
   }}>
     <h2>{t('favoriteMailPreferences')}</h2>
+    <label className="check"><input type="checkbox" checked={mailEnabled}
+      onChange={event => setMailEnabled(event.currentTarget.checked)} />{t('enableNotificationMail')}</label>
     <label className="field">{t('favoriteEndMinutes')}
       <input type="number" inputMode="numeric" min="1" max="10080" required value={minutes}
         onChange={event => setMinutes(event.currentTarget.value)} />
@@ -219,7 +239,9 @@ function FavoriteMailSettings({ value, local, onSave }: {
   </form>
 }
 
-export function AccountPanel({ email, local, onSignOut }: { email: string; local: Locale; onSignOut: () => Promise<void> }) {
+export function AccountPanel({ email, local, onSignOut, onDelete }: {
+  email: string; local: Locale; onSignOut: () => Promise<void>; onDelete: () => Promise<void>
+}) {
   const { t } = local
   const params = useParams()
   const mode = params.get('account')
@@ -271,6 +293,9 @@ export function AccountPanel({ email, local, onSignOut }: { email: string; local
         onClick={() => void change(() => accountRequest('account/test-mail', 'POST'), 'testMailSent')}>{t('sendTestMail')}</button>
       <button className="text-button" type="button" disabled={busy}
         onClick={() => void change(onSignOut)}>{t('signOut')}</button>
+      <button className="text-button account-error" type="button" disabled={busy} onClick={() => {
+        if (window.confirm(t('deleteAccountConfirm'))) void change(onDelete)
+      }}>{t('deleteAccount')}</button>
     </div>
     {notice && <p className={notice.error ? 'account-error' : ''} role={notice.error ? 'alert' : 'status'}>{t(notice.key)}</p>}
     {preferences.data && <DealAlertEditor

@@ -164,6 +164,7 @@ async function main() {
 
   const server = run(wrangler, ['dev', ...local, '--ip', '127.0.0.1', '--port', String(port),
     '--test-scheduled', '--show-interactive-dev-session=false', '--var', 'LOCAL_SYNC:1',
+    '--var', `PUBLIC_URL:http://127.0.0.1:${port}`,
     '--var', `LOCAL_PORT:${port}`, '--var', `LOCAL_NO_SCRAPE:${values['no-sync'] ? '1' : '0'}`], { env })
   try {
     if (values['no-sync']) await server

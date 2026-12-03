@@ -7,6 +7,12 @@ export interface Env {
   LOCAL_PORT?: string
   INVITED_EMAILS?: string
   PUBLIC_URL?: string
+  CONTACT_EMAIL?: string
+  TURNSTILE_SITE_KEY?: string
+  TURNSTILE_SECRET_KEY?: string
+  MAX_ACCOUNTS?: string
+  PUBLIC_RATE_LIMIT?: RateLimit
+  LOGIN_RATE_LIMIT?: RateLimit
   GMAIL_USER?: string
   GMAIL_APP_PASSWORD?: string
   TRADERA_APP_ID?: string
@@ -23,10 +29,10 @@ export const isLocal = (env: Env) => env.LOCAL_SYNC === '1'
 export const isLoopback = (url: URL) => url.hostname === 'localhost' || url.hostname === '127.0.0.1'
 
 export function publicOrigin(env: Env, requestUrl?: URL): string | null {
-  if (isLocal(env) && requestUrl && isLoopback(requestUrl)) return requestUrl.origin
-  if (isLocal(env) && !requestUrl && !env.PUBLIC_URL) {
+  if (isLocal(env)) {
+    if (requestUrl) return isLoopback(requestUrl) ? requestUrl.origin : null
     const port = Number(env.LOCAL_PORT ?? 8787)
-    if (Number.isInteger(port) && port > 0 && port < 65536) return `http://127.0.0.1:${port}`
+    return Number.isInteger(port) && port > 0 && port < 65536 ? `http://127.0.0.1:${port}` : null
   }
   try {
     const url = new URL(env.PUBLIC_URL ?? '')
@@ -39,7 +45,7 @@ export function publicOrigin(env: Env, requestUrl?: URL): string | null {
 
 export function invited(env: Env, email: string): boolean {
   const entries = (env.INVITED_EMAILS ?? '').split(',').map(entry => entry.trim().toLowerCase()).filter(Boolean)
-  return entries.includes(email.toLowerCase()) || (!entries.length && isLocal(env))
+  return !entries.length || entries.includes(email.toLowerCase())
 }
 
 export const consoleMode = (env: Env) => isLocal(env) && !env.GMAIL_USER && !env.GMAIL_APP_PASSWORD

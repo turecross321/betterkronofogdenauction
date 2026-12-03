@@ -12,13 +12,13 @@ For isolated, offline testing, run `npm run local -- --persist-to .local-test --
 
 ## Sign-in and alerts
 
-The local feed is open. To save searches, choose **Sign in** and request a link. With both Gmail settings empty, the sign-in link appears in the UI and Worker log on `localhost` and `127.0.0.1`. Open the link and press **Confirm sign-in** within 15 minutes. Test mail and alerts appear in the Worker log in console mode. With `--no-sync`, the local runner skips its automatic ticks. Run the alert tick manually on that instance with the command below.
+The feed and auction data API are public in both modes. To create an account or sign in, request a link and confirm it within 15 minutes. With both Gmail settings empty locally, the link appears in the UI and Worker log on `localhost` and `127.0.0.1`. Test mail and alerts appear in the Worker log in console mode. With `--no-sync`, the local runner skips its automatic ticks. Run an alert tick manually on that instance with the command below.
 
 ```powershell
 Invoke-WebRequest -Method Post -Uri http://127.0.0.1:8790/cdn-cgi/handler/scheduled -Headers @{ Origin = 'http://127.0.0.1:8790' }
 ```
 
-In the feed, **Save this search** copies the current filters. Saved searches can be edited, paused or deleted under **Saved searches**. Alerts consider new active items and use the latest bid or the starting price if nobody has bid. Items that gain descriptions later can still match. Resuming a paused search can pick up items that are still active. Test and alert emails share a per-account limit of eight send attempts per UTC day. Failed alerts retry with backoff, up to five failed attempts.
+In the feed, **Save this search** copies the current filters. Each account can save up to 12 searches and 60 favourites. Alerts consider new active items and use the latest bid or the starting price if nobody has bid. Items that gain descriptions later can still match. Resuming a paused search can pick up items that are still active. Test and alert emails share a per-account limit of eight send attempts per UTC day. Failed alerts retry with backoff, up to five failed attempts. Notification emails link to a confirmation page for unsubscribing. Delete the account and its saved data under **Account**.
 
 ## Estimates and Deals
 
@@ -38,17 +38,6 @@ Use **Map** to choose a home point, then sort by nearest pickup or set a maximum
 
 ## Gmail and cloud configuration
 
-1. Use a dedicated Gmail account. Enable 2-Step Verification in its Google Account security settings, then create an App Password for the auction browser.
-2. For local SMTP, use the keys in `.dev.vars.example` in your private, ignored Wrangler dev variables file. Set `GMAIL_USER` to the dedicated address and `GMAIL_APP_PASSWORD` to its app password. Add comma-separated addresses to `INVITED_EMAILS` to restrict local sign-in.
-3. Before hosting on Cloudflare, set the Worker secrets from the project directory. Enter the values at the prompts.
-
-```powershell
-npx --no-install wrangler secret put GMAIL_USER
-npx --no-install wrangler secret put GMAIL_APP_PASSWORD
-npx --no-install wrangler secret put INVITED_EMAILS
-npx --no-install wrangler secret put PUBLIC_URL
-```
-
-Set `PUBLIC_URL` to the site's HTTPS origin. Apply the D1 migrations to the target database. In the cloud, sign-in requires an invitation and the feed API requires a session. An empty invite list allows nobody. Keep the local-mode variables out of the cloud configuration.
+Use a dedicated Gmail account with 2-Step Verification and an App Password. For local SMTP, use the keys in `.dev.vars.example` in your private Wrangler dev variables file. Local links always point back to loopback. A comma-separated `INVITED_EMAILS` restricts sign-in in either mode. Leave it empty for public registration. Cloud sign-in requires both Turnstile keys. See [DEPLOY.md](docs/DEPLOY.md) for cloud setup, import, quotas and launch checks.
 
 Run `npm test`, `npm run typecheck`, and `npm run build` to verify changes.

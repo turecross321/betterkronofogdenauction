@@ -15,11 +15,15 @@ favoriteApi.put('/favorites/:id', async c => {
   const user = c.get('account')!.id
   const row = await c.env.DB.prepare(`
     INSERT INTO favorites (user_id, item_id)
-    SELECT ?, i.id FROM items i WHERE i.id = ? AND ${visible}
+    SELECT ?1, i.id FROM items i WHERE i.id = ?2 AND ${visible}
+      AND ((SELECT count(*) FROM favorites WHERE user_id = ?1 AND removed = 0) < 60
+        OR EXISTS (SELECT 1 FROM favorites WHERE user_id = ?1 AND item_id = ?2 AND removed = 0))
     ON CONFLICT(user_id, item_id) DO UPDATE SET removed = 0
     RETURNING item_id
   `).bind(user, item).first()
-  return row ? c.body(null, 204) : c.notFound()
+  if (row) return c.body(null, 204)
+  const exists = await c.env.DB.prepare(`SELECT 1 FROM items i WHERE id = ? AND ${visible}`).bind(item).first()
+  return exists ? c.json({ error: 'favorite_limit' }, 409) : c.notFound()
 })
 
 favoriteApi.delete('/favorites/:id', async c => {
@@ -44,9 +48,9 @@ favoriteApi.patch('/favorites/:id', async c => {
   return row ? c.json({ maxPrice }) : c.notFound()
 })
 
-const preferences = 'favorite_end_minutes AS favoriteEndMinutes, digest_enabled AS digestEnabled'
-type Row = Omit<MailPreferences, 'digestEnabled'> & { digestEnabled: number }
-const view = (row: Row): MailPreferences => ({ ...row, digestEnabled: Boolean(row.digestEnabled) })
+const preferences = 'favorite_end_minutes AS favoriteEndMinutes, digest_enabled AS digestEnabled, mail_opt_out AS mailOptOut'
+type Row = Omit<MailPreferences, 'digestEnabled' | 'mailOptOut'> & { digestEnabled: number; mailOptOut: number }
+const view = (row: Row): MailPreferences => ({ ...row, digestEnabled: Boolean(row.digestEnabled), mailOptOut: Boolean(row.mailOptOut) })
 
 favoriteApi.get('/mail-preferences', async c => {
   const row = await c.env.DB.prepare('SELECT ' + preferences + ' FROM users WHERE id = ?')
@@ -58,13 +62,14 @@ favoriteApi.put('/mail-preferences', async c => {
   const body = await readJson(c)
   const minutes = body?.favoriteEndMinutes
   const enabled = body?.digestEnabled
+  const mailOptOut = body?.mailOptOut
   if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 10080 ||
-    typeof enabled !== 'boolean') throw new InvalidQuery()
+    typeof enabled !== 'boolean' || (mailOptOut !== undefined && typeof mailOptOut !== 'boolean')) throw new InvalidQuery()
   const row = await c.env.DB.prepare(`
-    UPDATE users SET favorite_end_minutes = ?1, digest_enabled = ?2,
+    UPDATE users SET favorite_end_minutes = ?1, digest_enabled = ?2, mail_opt_out = COALESCE(?4, mail_opt_out),
       digest_start_event = CASE WHEN digest_enabled = 0 AND ?2 = 1
         THEN (SELECT event FROM alert_state WHERE id = 1) ELSE digest_start_event END
     WHERE id = ?3 RETURNING ${preferences}
-  `).bind(minutes, Number(enabled), c.get('account')!.id).first<Row>()
+  `).bind(minutes, Number(enabled), c.get('account')!.id, mailOptOut === undefined ? null : Number(mailOptOut)).first<Row>()
   return row ? c.json(view(row)) : c.notFound()
 })

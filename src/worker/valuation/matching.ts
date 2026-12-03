@@ -59,8 +59,9 @@ const numberedFamily = /\b(?:iphone|ipad|playstation|nintendo switch|google pixe
 
 export function identity(lot: Lot, source: 'history' | 'auctionet' | 'tradera'): string | undefined {
   const title = lot.title?.trim().toLowerCase()
-  if (!title || title.length > 150 || lot.regnr || vehicleTitle.test(title) ||
-    [lot.category_id, lot.leaf_category_id].some(id => id && excludedCategories.has(id))) return
+  const traderaBike = source === 'tradera' && lot.category_id === '010'
+  if (!title || title.length > 150 || lot.regnr || (!traderaBike && (vehicleTitle.test(title) ||
+    [lot.category_id, lot.leaf_category_id].some(id => id && excludedCategories.has(id))))) return
   const description = descriptionText(lot.description)
   const titleWithoutBrandConjunction = title.replace(/\b(?:villeroy\s*&\s*boch|carl hansen\s*&\s*søn)\b/g, 'brand')
   if (/^\d+\s|^(?:två|tre|fyra|fem|sex|sju|åtta|nio|tio|pair of|two|three|four|five)\s|[+&]|\d\s*\/\s*\d|\b(?:och|samt|and)\b/iu.test(titleWithoutBrandConjunction)
@@ -89,7 +90,8 @@ export function identity(lot: Lot, source: 'history' | 'auctionet' | 'tradera'):
     [...text.matchAll(televisionModel)].map(match => match[0].toLowerCase()).filter(model => !/^(?:\d{3,4}[ip]|\d+hz)$/.test(model))) : []
   const watch = lot.leaf_category_id === '1395597'
   const watchRef = watch ? description.match(/\b(?:referens(?:nummer|nr)?|reference(?: number)?|ref\.?)\s*[:.]?\s*([a-z\d][a-z\d.-]{3,})\b/i)?.[1]?.toLowerCase() : undefined
-  const movement = watch ? description.match(/\b(?:quartz|kvarts|automatic|automatisk|manual winding)\b/i)?.[0]?.toLowerCase() : undefined
+  const movement = watch ? (title + '\n' + description)
+    .match(/\b(?:quartz|kvarts|automatic|automatisk|manual winding|mekanisk)\b/i)?.[0]?.toLowerCase() : undefined
   const watchDetails = [watchRef && /\d/.test(watchRef) ? 'ref ' + watchRef : undefined,
     movement?.replace('automatisk', 'automatic').replace('kvarts', 'quartz')]
     .filter((value): value is string => Boolean(value))
@@ -101,6 +103,7 @@ export function identity(lot: Lot, source: 'history' | 'auctionet' | 'tradera'):
     !/\b(?:cartier|tiffany|georg jensen|efva attling|buccellati)\b/.test(key)) return
 
   const hasModel = key.split(' ').length >= 2 && (catalogNumber.test(key) || details.length > 0 ||
+    (source === 'tradera' && /\b[a-z]{1,4} \d{2,4}\b/.test(key)) ||
     (numberedFamily.test(key) && (/\d/.test(key) || /\bxbox series [xs]\b/.test(key))))
   if (source !== 'auctionet' && !hasModel) return
   const missing = missingParts(description)

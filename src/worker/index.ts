@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { authApi, session, validOrigin, type App } from './api/auth'
+import { accountPrivacyApi, authApi, expireAccounts, session, validOrigin, type App } from './api/auth'
+import { personalizedPath, publicTraffic, securityHeaders } from './api/publicTraffic'
 import { favoriteApi } from './api/favorites'
 import { searchApi } from './api/search'
 import { searchesApi } from './api/searches'
@@ -19,24 +20,30 @@ import { scrape, type Scrape } from './scraper/fetcher'
 
 const app = new Hono<App>()
 app.use('*', async (c, next) => {
+  await next()
+  for (const [key, value] of Object.entries(securityHeaders)) c.header(key, value)
+  if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store')
+})
+app.use('*', async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !validOrigin(c.env, c.req.raw)) {
     return c.json({ error: 'invalid_origin' }, 403, { 'Cache-Control': 'no-store' })
   }
   await next()
 })
+app.use('/api/*', publicTraffic)
 app.use('/api/*', async (c, next) => {
   const { pathname } = new URL(c.req.url)
   const authRoute = pathname.startsWith('/api/auth/')
   const accountRoute = pathname.startsWith('/api/account/')
-  const requiresAccount = !authRoute && (accountRoute || !isLocal(c.env))
-  const personalized = pathname === '/api/items' || pathname === '/api/deals' || /^\/api\/items\/\d+$/.test(pathname)
+  const requiresAccount = accountRoute
+  const personalized = personalizedPath(pathname)
   if (requiresAccount || personalized) {
     const account = await session(c)
     if (!account && requiresAccount) return c.json({ error: 'sign_in_required' }, 401, { 'Cache-Control': 'no-store' })
     c.set('account', account)
   }
   await next()
-  if (accountRoute || authRoute || !isLocal(c.env)) c.header('Cache-Control', 'no-store')
+  if (accountRoute || authRoute || (personalized && c.req.header('Cookie'))) c.header('Cache-Control', 'no-store')
 })
 app.use('/api/auth/*', bodyLimit({ maxSize: 4096 }))
 app.use('/api/account/*', bodyLimit({ maxSize: 4096 }))
@@ -45,13 +52,14 @@ app.route('/api/auth', authApi)
 app.route('/api/account', searchesApi)
 app.route('/api/account', favoriteApi)
 app.route('/api/account', valuationApi)
+app.route('/api/account', accountPrivacyApi)
 app.route('/api', searchApi)
 
 app.get('/api/status', async c => {
   const db = c.env.DB
   const [activeItems, sync, queuedDetails] = await Promise.all([
     db.prepare("SELECT COUNT(*) AS count FROM items WHERE status = 'active'").first<number>('count'),
-    db.prepare('SELECT * FROM sync_state ORDER BY source').all(),
+    db.prepare('SELECT source, last_success_at, consecutive_failures FROM sync_state ORDER BY source').all(),
     db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE kind = 'detail' AND attempts = 0").first<number>('count'),
   ])
   return c.json({ activeItems, queuedDetails, sync: sync.results }, 200, { 'Cache-Control': 'no-store' })
@@ -73,6 +81,10 @@ async function tick(env: Env, request: Scrape, scheduledAt: number) {
   // Keep the live bids and favourite mail on every tick. On the Worker, spread
   // the other bounded jobs across separate invocations to limit subrequests.
   const job = isLocal(env) ? null : backgroundJobs[Math.floor(scheduledAt / MINUTE) % backgroundJobs.length]
+  if (job === null || job === 'geocode') {
+    try { await expireAccounts(env.DB, scheduledAt) }
+    catch { console.error('Account expiry cleanup failed') }
+  }
   if (external) {
     try { await syncLive(env.DB, request) }
     catch (error) { console.error('Live sync failed', error instanceof Error ? error.message : '') }
@@ -88,14 +100,14 @@ async function tick(env: Env, request: Scrape, scheduledAt: number) {
     console.error('Under-value alert job failed', error instanceof Error ? error.message : '')
   }
   try {
-    if (job === null || job === 'digest') await runDigest(env)
-  } catch (error) {
-    console.error('Digest job failed', error instanceof Error ? error.message : '')
-  }
-  try {
     if (job === null || job === 'searches') await runAlerts(env)
   } catch (error) {
     console.error('Alert job failed', error instanceof Error ? error.message : '')
+  }
+  try {
+    if (job === null || job === 'digest') await runDigest(env)
+  } catch (error) {
+    console.error('Digest job failed', error instanceof Error ? error.message : '')
   }
   try {
     if (external && (job === null || job === 'crawl')) await crawl(env.DB, request)

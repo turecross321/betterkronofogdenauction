@@ -1,6 +1,7 @@
 import { searchParams } from '../../shared/savedSearch'
 import type { SourceName } from '../../shared/valuation'
-import { nextMailDay, takeMailBudget } from '../api/auth'
+import { nextMailDay, takeMailBudget } from '../mail/budget'
+import { sendAccountMail } from '../mail/accountMail'
 import { currentPrice, filters } from '../api/filters'
 import { decodeSearch } from '../api/searches'
 import { configuredMailer, invited, publicOrigin, type Account, type Env } from '../environment'
@@ -108,7 +109,7 @@ export async function runDealAlerts(env: Env, clock = Date.now, mailer = configu
       SELECT p.user_id, u.email, u.language, p.saved_search_id AS search_id, p.category_id, s.name, s.query, s.revision
       FROM alert_prefs p JOIN users u ON u.id = p.user_id
       LEFT JOIN saved_searches s ON s.id = p.saved_search_id AND s.user_id = p.user_id
-      WHERE p.enabled = 1 ORDER BY p.scanned_at, p.user_id LIMIT 2
+      WHERE p.enabled = 1 AND u.mail_opt_out = 0 ORDER BY p.scanned_at, p.user_id LIMIT 2
     `).all<Recipient>()
     for (const row of recipients) {
       await db.prepare('UPDATE alert_prefs SET scanned_at = ? WHERE user_id = ?').bind(clock(), row.user_id).run()
@@ -126,7 +127,7 @@ export async function runDealAlerts(env: Env, clock = Date.now, mailer = configu
       const checked = await findDeal(env, row, checkedAt, current.id)
       if (!checked) continue
       try {
-        await mailer.send(dealMail(origin, row, checked, checkedAt))
+        if (!await sendAccountMail(db, row.user_id, origin, mailer, dealMail(origin, row, checked, checkedAt), row.language)) continue
       } catch {
         console.error('Under-value email could not be sent')
         await db.prepare(`UPDATE deal_outbox SET due_at = ${nextAttemptSql}, attempts = attempts + 1

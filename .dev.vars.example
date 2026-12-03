@@ -2,8 +2,13 @@
 GMAIL_USER=
 GMAIL_APP_PASSWORD=
 
-# Comma-separated addresses. An empty list is open only in local mode.
+# Optional comma-separated restriction. An empty list allows all addresses.
 INVITED_EMAILS=
 
-# Set the HTTPS origin for cloud links, for example https://auction.example.test
-PUBLIC_URL=
+# Optional localhost Turnstile configuration. Set both keys or leave both empty.
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
+
+# Published on the privacy page. Defaults to GMAIL_USER.
+CONTACT_EMAIL=
+MAX_ACCOUNTS=100

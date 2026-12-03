@@ -1,5 +1,6 @@
 import { stockholmDay, stockholmHour } from '../../shared/stockholm'
-import { nextMailDay, takeMailBudget } from '../api/auth'
+import { nextMailDay, takeMailBudget } from '../mail/budget'
+import { sendAccountMail } from '../mail/accountMail'
 import { currentPrice, displayPrice } from '../api/filters'
 import { configuredMailer, invited, publicOrigin, type Account, type Env } from '../environment'
 import { traderaEnabled } from '../valuation/tradera'
@@ -74,7 +75,7 @@ export async function runDigest(env: Env, clock = Date.now, mailer = configuredM
   await notificationLease(db, 'digest', now, async () => {
     let user = await db.prepare(`
       SELECT id, email, language, digest_day, digest_start_event, digest_cutoff FROM users
-      WHERE digest_enabled = 1 AND (digest_day < ?1 OR (digest_day = ?1 AND digest_due_at <= ?2))
+      WHERE mail_opt_out = 0 AND digest_enabled = 1 AND (digest_day < ?1 OR (digest_day = ?1 AND digest_due_at <= ?2))
       ORDER BY CASE WHEN digest_day < ?1 THEN 0 ELSE digest_due_at END, id LIMIT 1
     `).bind(day, now).first<Recipient>()
     if (!user) return
@@ -124,10 +125,10 @@ export async function runDigest(env: Env, clock = Date.now, mailer = configuredM
       .bind(id, user.digest_start_event).first()
     if (!stillEnabled) return
     try {
-      await mailer.send({
+      if (!await sendAccountMail(db, id, origin, mailer, {
         to: user.email, subject: sv ? 'Din dagliga auktionsöversikt' : 'Your daily auction digest',
         body: [...lots.values()].map(({ item, details }) => lines(item, [...details])).join('\n\n'),
-      })
+      }, user.language)) return
     } catch {
       console.error('Digest email could not be sent')
       await db.prepare(`UPDATE users SET digest_due_at = ${mailRetryTime('digest_attempts')},

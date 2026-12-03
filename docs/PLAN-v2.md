@@ -1,12 +1,12 @@
 # Better Kronofogden auction browser, plan v2
 
 ## Context
-auktion.kronofogden.se splits items into rounds and 48-item pages. We build a small invite-only site with
+auktion.kronofogden.se splits items into rounds and 48-item pages. We build an unofficial public site with
 one continuous feed, search, email alerts and a link back for bidding. v1 of this plan was approved, and
 Codex was started on its steps 1-2 (scaffold, parsers, schema, sync jobs). v2 adds: **free valuations,
 under-value alerts, browsing and searching ended auctions, and all the "more ideas"**.
 
-Fixed decisions: Cloudflare free tier, you + friends, sv/en, **everything free**.
+Fixed decisions: Cloudflare free tier, public browsing and registration, sv/en, **everything free**.
 Stack, structure, data flow and base features are unchanged (see `docs/PLAN.md`); below are the changes.
 
 ## What I checked (2026-12-03)
@@ -93,12 +93,12 @@ the cron every minute. Without Gmail secrets, mail (incl. login links) is printe
 
 ## What you will need to do (all free)
 - Cloudflare account, `! npx wrangler login`.
-- Email goes through Gmail SMTP (replaces Brevo from plan v1): a Gmail account with 2-step verification
+- Email goes through Gmail SMTP. Use a Gmail account with 2-step verification
   and an app password, stored as Worker secrets `GMAIL_USER` and `GMAIL_APP_PASSWORD`. Sent from the
-  Worker over `cloudflare:sockets` on port 465, behind the `Mailer` interface (`mail/gmail.ts`).
+  Worker over `cloudflare:sockets` on port 465, behind the `Mailer` interface (`mail/smtp.ts`).
   To verify at deploy: Google accepts the login from Cloudflare, and CPU use stays within limits.
 - Tradera developer account (https://api.tradera.com/register), AppId and AppKey.
-- Friends' email addresses.
+- Turnstile widget for the custom domain. The full public launch procedure is in [DEPLOY.md](DEPLOY.md).
 
 ## Verification
 - `npm test`: parsers, PDF price extraction, search aliases, valuation combining and thresholds,

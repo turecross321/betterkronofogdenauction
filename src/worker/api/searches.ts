@@ -2,7 +2,10 @@ import { Hono } from 'hono'
 import { statuses, sorts, warningTags } from '../../shared/feed'
 import { searchFromParams, searchParams, type SavedSearch, type SearchForm } from '../../shared/savedSearch'
 import { configuredMailer } from '../environment'
-import { readJson, takeMailBudget, type App } from './auth'
+import { readJson, type App } from './auth'
+import { takeMailBudget } from '../mail/budget'
+import { sendAccountMail } from '../mail/accountMail'
+import { publicOrigin } from '../environment'
 import { choice, filters, InvalidQuery } from './filters'
 
 export function decodeSearch(query: string, name: string): SearchForm {
@@ -119,14 +122,15 @@ searchesApi.patch('/language', async c => {
 searchesApi.post('/test-mail', async c => {
   const account = c.get('account')!
   const mailer = configuredMailer(c.env)
-  if (!mailer) return c.json({ error: 'mail_unavailable' }, 503)
+  const origin = publicOrigin(c.env, new URL(c.req.url))
+  if (!mailer || !origin) return c.json({ error: 'mail_unavailable' }, 503)
   if (!(await takeMailBudget(c.env.DB, account.id, Date.now()))) return c.json({ error: 'mail_limit' }, 429)
   try {
-    await mailer.send(account.language === 'sv' ? {
+    await sendAccountMail(c.env.DB, account.id, origin, mailer, account.language === 'sv' ? {
       to: account.email, subject: 'Testmejl från Auktionsöversikten', body: 'Mejl från dina sparade sökningar kommer till den här adressen.',
     } : {
       to: account.email, subject: 'Auction Overview test email', body: 'Alerts for your saved searches will arrive at this address.',
-    })
+    }, account.language)
     return c.json({ ok: true })
   } catch {
     return c.json({ error: 'mail_failed' }, 502)

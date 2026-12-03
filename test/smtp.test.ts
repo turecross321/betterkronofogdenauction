@@ -34,3 +34,12 @@ it('rejects header injection, redacts SMTP replies and closes timed-out sockets'
   await expect(smtpMailer(sender, 'fake-app-password', () => stalled.socket, 10).send(mail)).rejects.toThrow('SMTP timed out')
   expect(stalled.closed()).toBe(true)
 })
+
+it('advertises only the HTTPS unsubscribe confirmation page in SMTP headers', () => {
+  const url = 'https://auction.example.test/?view=unsubscribe#unsubscribe=abcdef'
+  const encoded = encodeMail(sender, { ...mail, unsubscribeUrl: url })
+  expect(encoded).toContain(`\r\nList-Unsubscribe: <${url}>\r\n`)
+  expect(encoded).not.toContain('List-Unsubscribe-Post')
+  expect(encodeMail(sender, { ...mail, unsubscribeUrl: 'http://127.0.0.1:8787/' })).not.toContain('List-Unsubscribe')
+  expect(() => encodeMail(sender, { ...mail, unsubscribeUrl: url + '\r\nBcc: other@example.test' })).toThrow()
+})

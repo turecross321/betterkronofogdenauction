@@ -32,7 +32,7 @@ export function filters(params: URLSearchParams, status: FeedStatus, bounded = f
   for (const [key, excluded] of [['q', false], ['exclude', true]] as const) {
     const query = params.get(key) ?? ''
     const terms = searchTerms(query)
-    if (query.length > 200 || terms.length > 24) throw new InvalidQuery()
+    if (query.length > 200 || terms.length > 12) throw new InvalidQuery()
     const long = terms.filter(term => !isShortTerm(term))
     for (const [table, phrases] of [
       ['items_fts', long.map(ftsSearchPhrase)],

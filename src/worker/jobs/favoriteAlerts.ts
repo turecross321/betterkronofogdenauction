@@ -1,4 +1,5 @@
-import { nextMailDay, takeMailBudget } from '../api/auth'
+import { nextMailDay, takeMailBudget } from '../mail/budget'
+import { sendAccountMail } from '../mail/accountMail'
 import { currentPrice } from '../api/filters'
 import { configuredMailer, invited, publicOrigin, type Account, type Env } from '../environment'
 import { lotMail, notificationLease, type MailLot } from './lotMail'
@@ -43,7 +44,7 @@ export async function runFavoriteAlerts(env: Env, clock = Date.now, mailer = con
   const db = env.DB
   await notificationLease(db, 'favorites', clock(), async () => {
     const { results: recipients } = await db.prepare(`
-      SELECT id, email, language FROM users u WHERE EXISTS (
+      SELECT id, email, language FROM users u WHERE u.mail_opt_out = 0 AND EXISTS (
         SELECT 1 FROM favorites f JOIN items i ON i.id = f.item_id
         WHERE f.user_id = u.id AND f.removed = 0 AND i.status = 'active'
       ) ORDER BY favorite_scanned_at, id LIMIT 2
@@ -79,7 +80,8 @@ export async function runFavoriteAlerts(env: Env, clock = Date.now, mailer = con
         : (sv ? 'Budet har passerat ditt maxpris ' : 'The bid passed your maximum of ') + money(row.max_price!)))).join('\n\n')
       const keys = reminderKeys(checked)
       try {
-        await mailer.send({ to: user.email, subject: sv ? 'Dina favoritauktioner' : 'Your favourite auctions', body })
+        if (!await sendAccountMail(db, user.id, origin, mailer,
+          { to: user.email, subject: sv ? 'Dina favoritauktioner' : 'Your favourite auctions', body }, user.language)) continue
       } catch {
         console.error('Favourite email could not be sent')
         await db.batch([

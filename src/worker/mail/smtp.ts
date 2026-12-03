@@ -2,6 +2,7 @@ export interface Mail {
   to: string
   subject: string
   body: string
+  unsubscribeUrl?: string
 }
 
 export interface Mailer {
@@ -56,10 +57,17 @@ export function encodeMail(from: string, mail: Mail) {
     throw new Error('Invalid mail address')
   }
   const body = base64(utf8.encode(crlf(mail.body))).match(/.{1,76}/g)?.join('\r\n') ?? ''
+  const unsubscribe = mail.unsubscribeUrl && new URL(mail.unsubscribeUrl)
+  if (unsubscribe && (unsubscribe.protocol !== 'https:' || /[\s<>]/.test(mail.unsubscribeUrl!))) {
+    // Local console links use HTTP. Do not advertise those as mail-client unsubscribe URLs.
+    if (unsubscribe.hostname !== 'localhost' && unsubscribe.hostname !== '127.0.0.1') throw new Error('Invalid unsubscribe URL')
+  }
   return [
     `From: <${from}>`, `To: <${mail.to}>`, `Subject: ${subjectHeader(mail.subject)}`,
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <${crypto.randomUUID()}@${from.split('@')[1]}>`,
+    ...(unsubscribe && unsubscribe.protocol === 'https:' && !/[\s<>]/.test(mail.unsubscribeUrl!)
+      ? [`List-Unsubscribe: <${unsubscribe.href}>`] : []),
     'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', body,
   ].join('\r\n')
 }

@@ -5,6 +5,7 @@ import { searchFromParams } from '../src/shared/savedSearch'
 import worker from '../src/worker'
 import type { Env } from '../src/worker/environment'
 import { runAlerts } from '../src/worker/jobs/alerts'
+import { day, reserveLogin, takeMailBudget } from '../src/worker/mail/budget'
 import type { Mail } from '../src/worker/mail/smtp'
 import { bindDatabase } from './database'
 import { decodedBody, fakeSmtp, smtpReplies } from './fakeSmtp'
@@ -31,13 +32,15 @@ beforeEach(() => {
 afterEach(async () => {
   await Promise.all(tasks)
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   sqlite.close()
 })
 
-function request(path: string, method = 'GET', body?: unknown, cookie?: string, origin = home, base = home) {
+function request(path: string, method = 'GET', body?: unknown, cookie?: string, origin = home, base = home, ip = '192.0.2.1') {
   return worker.fetch(new Request(new URL(path, base), { method, headers: {
     ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     ...(cookie ? { Cookie: cookie } : {}), ...(origin ? { Origin: origin } : {}),
+    'CF-Connecting-IP': ip,
   }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), env, {
     waitUntil: (task: Promise<unknown>) => tasks.push(task),
   } as unknown as ExecutionContext)
@@ -68,6 +71,7 @@ it('allows local browsing and requires confirmation, hashes credentials, rotates
   expect((await request('/api/account/searches')).status).toBe(401)
   const token = await localToken()
   expect(sqlite.prepare('SELECT token_hash FROM login_tokens').get()?.token_hash).not.toBe(token)
+  expect(sqlite.prepare('SELECT count(*) n FROM users').get()?.n).toBe(0)
   expect((await request(`/api/auth/confirm?token=${token}`)).status).toBe(404)
   for (const origin of ['', 'https://other.example.test', 'null']) {
     expect((await request('/api/auth/confirm', 'POST', { token }, undefined, origin)).status).toBe(403)
@@ -80,37 +84,55 @@ it('allows local browsing and requires confirmation, hashes credentials, rotates
   expect(setCookie).not.toMatch(/; Secure/i)
   const cookie = setCookie.split(';')[0]
   expect(sqlite.prepare('SELECT token_hash FROM sessions').get()?.token_hash).not.toBe(cookie.split('=')[1])
-  expect(await (await request('/api/auth/session', 'GET', undefined, cookie)).json()).toEqual({ browseOpen: true, account: { email, language: 'en' } })
+  expect(await (await request('/api/auth/session', 'GET', undefined, cookie)).json())
+    .toEqual({ browseOpen: true, account: { email, language: 'en' }, turnstileSiteKey: null })
   expect((await request('/api/account/language', 'PATCH', { language: 'sv' }, cookie)).status).toBe(200)
   expect((await request('/api/auth/logout', 'POST', undefined, cookie)).status).toBe(200)
   expect((await request('/api/account/searches', 'GET', undefined, cookie)).status).toBe(401)
 })
 
-it('denies cloud data by default and sends invite-only links using the configured HTTPS origin', async () => {
+it('allows cloud browsing and registration, verifies Turnstile and honours optional invitations', async () => {
   const fake = fakeSmtp(smtpReplies)
   connect.mockReturnValue(fake.socket)
   env = { DB: env.DB, PUBLIC_URL: 'https://auction.example.test', GMAIL_USER: 'send@example.test', GMAIL_APP_PASSWORD: 'fake-app-password' }
   const canonical = env.PUBLIC_URL!
   const wrongHost = 'https://host-header.example.test'
-  const body = { email: 'READER@EXAMPLE.TEST', language: 'en' }
-  for (const path of ['/api/items', '/api/items/1', '/api/items/1/thumbnail', '/api/facets', '/api/status']) {
-    const response = await request(path, 'GET', undefined, undefined, canonical, wrongHost)
-    expect(response.status).toBe(401)
-    expect(response.headers.get('Cache-Control')).toBe('no-store')
+  const body = { email: 'READER@EXAMPLE.TEST', language: 'en', turnstileToken: 'fake-token' }
+  for (const path of ['/api/items', '/api/deals', '/api/map', '/api/facets', '/api/status']) {
+    const response = await request(path, 'GET', undefined, undefined, canonical, canonical)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Cache-Control')).toContain('public')
+    expect(response.headers.get('X-Robots-Tag')).toContain('noindex')
   }
-  const emptyInvite = await request('/api/auth/request', 'POST', body, undefined, canonical, wrongHost)
-  expect(await emptyInvite.json()).toEqual({ ok: true })
+  const loginRequest = (value: unknown = body, ip?: string) =>
+    request('/api/auth/request', 'POST', value, undefined, canonical, canonical, ip)
+  expect((await loginRequest()).status).toBe(503)
+  env.TURNSTILE_SITE_KEY = 'fake-site'
+  env.TURNSTILE_SECRET_KEY = 'fake-secret'
+  const verify = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+    expect(init?.redirect).toBe('manual')
+    expect(new URLSearchParams(init?.body as URLSearchParams).get('response')).toBe(body.turnstileToken)
+    return Response.json({ success: true, hostname: new URL(canonical).hostname, action: 'login' })
+  })
+  verify.mockResolvedValueOnce(Response.json({ success: false }))
+  expect((await loginRequest()).status).toBe(400)
+  verify.mockResolvedValueOnce(Response.json({ success: true, hostname: new URL(wrongHost).hostname, action: 'login' }))
+  expect((await loginRequest()).status).toBe(400)
+  expect((await request('/api/auth/request', 'POST', body, undefined, canonical, wrongHost)).status).toBe(403)
   expect(connect).not.toHaveBeenCalled()
-  env.INVITED_EMAILS = ' owner@example.test, READER@example.test '
-  const invited = await request('/api/auth/request', 'POST', body, undefined, canonical, wrongHost)
-  const outsider = await request('/api/auth/request', 'POST', { email: 'outsider@example.test' }, undefined, canonical, wrongHost)
-  expect(invited.status).toBe(outsider.status)
-  expect(await invited.text()).toBe(await outsider.text())
+  expect(await (await loginRequest()).json()).toEqual({ ok: true })
+  expect(await (await loginRequest(body, '192.0.2.2')).json()).toEqual({ ok: true })
+  env.INVITED_EMAILS = ' reader@example.test '
+  expect(await (await loginRequest({ ...body, email: 'outsider@example.test' })).json()).toEqual({ ok: true })
+  expect(sqlite.prepare('SELECT COUNT(*) n FROM users').get()?.n).toBe(0)
+  expect(sqlite.prepare("SELECT count(*) n FROM login_limits WHERE key LIKE 'ip:%' AND length(key) = 67").get()?.n).toBe(1)
   await Promise.all(tasks)
-  expect(connect).toHaveBeenCalledExactlyOnceWith({ hostname: 'smtp.gmail.com', port: 465 }, { secureTransport: 'on', allowHalfOpen: false })
-  const link = decodedBody(fake.writes[5]).trim().split('\r\n').at(-1)!
-  expect(new URL(link).origin).toBe(canonical)
-  const token = new URLSearchParams(new URL(link).hash.slice(1)).get('login')
+  expect(connect).toHaveBeenCalledOnce()
+  const message = decodedBody(fake.writes[5]).trim()
+  expect(message).toContain('unofficial')
+  const link = new URL(message.split('\r\n').at(-1)!)
+  expect(link.origin).toBe(canonical)
+  const token = new URLSearchParams(link.hash.slice(1)).get('login')
   const confirmed = await request('/api/auth/confirm', 'POST', { token }, undefined, canonical, canonical)
   expect(confirmed.status).toBe(200)
   const cookie = confirmed.headers.get('Set-Cookie')!
@@ -119,29 +141,114 @@ it('denies cloud data by default and sends invite-only links using the configure
   expect(data.status).toBe(200)
   expect(data.headers.get('Cache-Control')).toBe('no-store')
   env.INVITED_EMAILS = ''
-  expect((await request('/api/items', 'GET', undefined, cookie.split(';')[0], canonical, canonical)).status).toBe(401)
+  expect((await request('/api/account/searches', 'GET', undefined, undefined, canonical, canonical)).status).toBe(401)
   env.GMAIL_APP_PASSWORD = undefined
-  expect((await request('/api/auth/request', 'POST', body, undefined, canonical, canonical)).status).toBe(503)
+  expect((await loginRequest()).status).toBe(503)
 })
 
-it('expires links and rate-limits addresses and the overall request stream', async () => {
-  const nonLoopback = 'http://192.0.2.1:8790'
-  expect(await (await request('/api/auth/request', 'POST', { email }, undefined, nonLoopback, nonLoopback)).json()).toEqual({ ok: true })
-  expect(console.info).not.toHaveBeenCalled()
+it('expires pending links and uses loopback for local links despite PUBLIC_URL', async () => {
+  env.PUBLIC_URL = 'https://auction.example.test'
+  const remote = 'http://192.0.2.1:8790'
+  expect(await (await request('/api/auth/request', 'POST', { email }, undefined, remote, remote)).json()).toEqual({ ok: true })
+  const now = vi.spyOn(Date, 'now').mockReturnValue(10 * day + 500)
   const expired = await localToken()
-  sqlite.exec('UPDATE login_tokens SET expires_at = 0')
+  expect(String(vi.mocked(console.info).mock.calls.at(-1)?.[0])).toContain(home)
+  expect(await (await request('/api/auth/request', 'POST', { email: email.toUpperCase() })).json()).toEqual({ ok: true })
+  now.mockReturnValue(Date.now() + 15 * 60_000)
   expect((await request('/api/auth/confirm', 'POST', { token: expired })).status).toBe(400)
-  await localToken(email.toUpperCase())
+  env.LOCAL_NO_SCRAPE = '1'
+  expect((await request('/cdn-cgi/handler/scheduled', 'POST')).status).toBe(204)
+  expect(sqlite.prepare('SELECT count(*) n FROM login_tokens').get()?.n).toBe(0)
   await localToken()
-  expect(await (await request('/api/auth/request', 'POST', { email })).json()).toEqual({ ok: true })
-  env.INVITED_EMAILS = email
-  for (let i = 0; i < 16; i++) {
-    expect((await request('/api/auth/request', 'POST', { email: `outsider${i}@example.test` })).status).toBe(202)
-  }
-  env.INVITED_EMAILS = undefined
-  expect(await (await request('/api/auth/request', 'POST', { email: 'another@example.test' })).json()).toEqual({ ok: true })
-  expect(console.info).toHaveBeenCalledTimes(3)
+  expect(console.info).toHaveBeenCalledTimes(2)
 })
+
+it('keeps new addresses within their login share and preserves the mail tier reservations', async () => {
+  const now = Date.now()
+  for (let id = 1; id <= 100; id++) sqlite.prepare('INSERT INTO users (id,email,created_at) VALUES (?,?,?)')
+    .run(id, 'reader' + id + '@example.test', now)
+  for (let n = 0; n < 25; n++) expect(await reserveLogin(env.DB, 'new' + n + '@example.test', 'new:' + n, now, 200).first()).toBeTruthy()
+  expect(await reserveLogin(env.DB, 'extra@example.test', 'extra', now, 200).first()).toBeNull()
+  for (let n = 1; n <= 15; n++) expect(await reserveLogin(env.DB, 'reader' + n + '@example.test', 'existing:' + n, now, 100).first()).toBeTruthy()
+  expect(await reserveLogin(env.DB, 'reader16@example.test', 'existing:16', now, 100).first()).toBeNull()
+  for (let id = 1; id <= 12; id++) expect(await takeMailBudget(env.DB, id, now, 'digest')).toBe(true)
+  expect(await takeMailBudget(env.DB, 13, now, 'digest')).toBe(false)
+  for (let id = 13; id <= 40; id++) expect(await takeMailBudget(env.DB, id, now)).toBe(true)
+  expect(await takeMailBudget(env.DB, 41, now)).toBe(false)
+  for (let id = 41; id <= 80; id++) expect(await takeMailBudget(env.DB, id, now, true)).toBe(true)
+  expect(await takeMailBudget(env.DB, 81, now, 'favorite')).toBe(false)
+  expect(await takeMailBudget(env.DB, 81, now + day)).toBe(true)
+})
+
+it('keeps the address cooldown and daily IP counters in the admission transaction', async () => {
+  const canonical = 'https://auction.example.test'
+  env = { DB: env.DB, PUBLIC_URL: canonical, TURNSTILE_SITE_KEY: 'fake-site', TURNSTILE_SECRET_KEY: 'fake-secret',
+    GMAIL_USER: 'send@example.test', GMAIL_APP_PASSWORD: 'fake-app-password' }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({ success: true, hostname: 'auction.example.test', action: 'login' }))
+  connect.mockImplementation(() => fakeSmtp(smtpReplies).socket)
+  const attempt = (address: string, ip: string) => request('/api/auth/request', 'POST',
+    { email: address, turnstileToken: 'fake-token' }, undefined, canonical, canonical, ip)
+  for (let n = 0; n < 9; n++) expect((await attempt(`reader${n}@example.test`, '192.0.2.1')).status).toBe(202)
+  expect(sqlite.prepare("SELECT count FROM login_limits WHERE key LIKE 'ip:%'").get()?.count).toBe(8)
+  expect(sqlite.prepare('SELECT login FROM mail_daily').get()?.login).toBe(8)
+  await attempt('reader0@example.test', '192.0.2.2')
+  expect(sqlite.prepare('SELECT login FROM mail_daily').get()?.login).toBe(8)
+  await attempt('reader9@example.test', '192.0.2.2')
+  expect(sqlite.prepare('SELECT login FROM mail_daily').get()?.login).toBe(9)
+})
+
+it('keeps manual values out of the edge cache and rate-limits without D1 writes', async () => {
+  const cookie = await login()
+  item(1, 'Test TV', Date.now() + 60_000)
+  expect((await request('/api/account/items/1/manual-value', 'PUT', { value: 1950 }, cookie)).status).toBe(200)
+  const entries = new Map<string, Response>()
+  vi.stubGlobal('caches', { default: {
+    match: async (key: Request) => entries.get(key.url)?.clone(),
+    put: async (key: Request, response: Response) => { entries.set(key.url, response) },
+  } })
+  const canonical = 'https://auction.example.test'
+  const limit = vi.fn<RateLimit['limit']>().mockResolvedValue({ success: true })
+  env = { DB: env.DB, PUBLIC_URL: canonical, PUBLIC_RATE_LIMIT: { limit } }
+  const detail = (session?: string) => request('/api/items/1', 'GET', undefined, session, canonical, canonical)
+  expect(await (await detail()).json()).toMatchObject({ manualValue: null })
+  const privateResponse = await detail(cookie)
+  expect(privateResponse.headers.get('Cache-Control')).toBe('no-store')
+  expect(await privateResponse.json()).toMatchObject({ manualValue: 1950 })
+  expect(await (await detail()).json()).toMatchObject({ manualValue: null })
+  expect(entries.size).toBe(1)
+  expect(await (await request('/api/items?q=tv&q=other', 'GET', undefined, undefined, canonical, canonical)).status).toBe(400)
+  expect(limit.mock.calls[0][0].key).toMatch(/^[a-f0-9]{64}$/)
+  const changes = () => sqlite.prepare('SELECT total_changes() n').get()?.n
+  const before = changes()
+  limit.mockResolvedValue({ success: false })
+  expect((await detail()).status).toBe(429)
+  expect(changes()).toBe(before)
+})
+
+it('caps confirmed accounts, unsubscribes only on POST and deletes account data', async () => {
+  env.MAX_ACCOUNTS = '1'
+  const second = await localToken('second@example.test')
+  const cookie = await login()
+  expect((await request('/api/auth/confirm', 'POST', { token: second })).status).toBe(409)
+  expect(sqlite.prepare('SELECT count(*) n FROM users').get()?.n).toBe(1)
+  await save(cookie)
+  expect((await request('/api/account/test-mail', 'POST', undefined, cookie)).status).toBe(200)
+  const mail = String(vi.mocked(console.info).mock.calls.at(-1)?.[0])
+  const token = new URLSearchParams(new URL(mail.trim().split('\n').at(-1)!).hash.slice(1)).get('unsubscribe')
+  expect(token).toHaveLength(64)
+  expect((await request('/api/auth/unsubscribe?token=' + token)).status).toBe(404)
+  expect(sqlite.prepare('SELECT mail_opt_out FROM users').get()?.mail_opt_out).toBe(0)
+  expect((await request('/api/auth/unsubscribe', 'POST', { token })).status).toBe(200)
+  expect((await request('/api/account/test-mail', 'POST', undefined, cookie)).status).toBe(429)
+  expect((await request('/api/account/profile', 'DELETE', undefined, cookie)).status).toBe(204)
+  for (const table of ['users', 'saved_searches', 'sessions', 'mail_budgets']) {
+    expect(sqlite.prepare('SELECT count(*) n FROM ' + table).get()?.n).toBe(0)
+  }
+  expect((await request('/api/account/searches', 'GET', undefined, cookie)).status).toBe(401)
+  expect((await request('/api/auth/unsubscribe', 'POST', { token })).status).toBe(400)
+})
+
 
 it('scopes account changes to the owner and enforces the shared daily mail cap', async () => {
   const owner = await login()
