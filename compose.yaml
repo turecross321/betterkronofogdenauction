@@ -1,0 +1,45 @@
+services:
+  app:
+    build: .
+    environment:
+      HOST: 0.0.0.0
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+      GMAIL_USER: ${GMAIL_USER:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      TRADERA_APP_ID: ${TRADERA_APP_ID:-}
+      TRADERA_APP_KEY: ${TRADERA_APP_KEY:-}
+      TRUST_CLOUDFLARED: "1"
+      PI_NO_SCRAPE: ${PI_NO_SCRAPE:-0}
+    volumes:
+      - auction-data:/app/data
+    restart: unless-stopped
+    # The Pi runs other things too.
+    mem_limit: 768m
+    stop_grace_period: 55s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/status',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))process.exitCode=1;return r.body?.cancel()}).catch(()=>process.exitCode=1)"]
+      interval: 1m
+      timeout: 5s
+      start_period: 30s
+    logging: &logs
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    mem_limit: 128m
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN in .env}
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logs
+
+volumes:
+  auction-data:

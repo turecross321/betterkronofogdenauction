@@ -30,7 +30,7 @@ export async function runValuations(env: Env, external: boolean, request: Reques
   const lease = crypto.randomUUID()
   const { results: jobs } = await db.prepare(`
     UPDATE valuation_jobs SET lease = ?1, lease_until = ?2 WHERE item_id IN (
-      SELECT i.id FROM items i JOIN valuation_jobs j ON j.item_id = i.id
+      SELECT i.id FROM valuation_jobs j CROSS JOIN items i ON i.id = j.item_id
       WHERE i.status = 'active' AND i.title IS NOT NULL AND i.lot_number IS NOT NULL
       AND (i.ends_at > ?3 OR i.ends_at IS NULL) AND j.due_at <= ?3 AND j.lease_until <= ?3
       ORDER BY i.ends_at IS NULL, i.ends_at, i.id LIMIT 2

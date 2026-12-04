@@ -1,8 +1,10 @@
-import { emailAddress, smtpMailer, type Mailer } from './mail/smtp'
+import { emailAddress, smtpMailer, type Mailer, type SmtpSocket } from './mail/smtp'
 
 export interface Env {
   DB: D1Database
-  ASSETS?: Fetcher
+  ASSETS?: Pick<Fetcher, 'fetch'>
+  PUBLIC_CACHE?: Pick<Cache, 'match' | 'put'>
+  SMTP_CONNECT?: () => SmtpSocket
   LOCAL_SYNC?: string
   LOCAL_NO_SCRAPE?: string
   LOCAL_PORT?: string
@@ -58,6 +60,7 @@ export function configuredMailer(env: Env): Mailer | null {
   const from = emailAddress(env.GMAIL_USER)
   const password = env.GMAIL_APP_PASSWORD?.replace(/ /g, '')
   if (!from || !password || /[\r\n\0]/.test(password)) return null
+  if (env.SMTP_CONNECT) return smtpMailer(from, password, env.SMTP_CONNECT)
   return {
     async send(mail) {
       const { connect } = await import('cloudflare:sockets')

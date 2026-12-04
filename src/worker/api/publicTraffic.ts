@@ -46,11 +46,12 @@ export const publicTraffic = createMiddleware<App>(async (c, next) => {
     seen.add(key)
   }
   if (url.searchParams.getAll('warning').length > 8) return c.json({ error: 'invalid_search' }, 400)
+  if (path === '/api/status' && c.env.PUBLIC_CACHE) return next()
 
   const personalized = personalizedPath(path)
-  const mayShare = !personalized || !c.req.header('Cookie')
+  const mayShare = !c.req.raw.headers.has('Cookie') && !c.req.raw.headers.has('Authorization')
   const edge = !local && mayShare && c.req.method === 'GET'
-    ? (globalThis.caches as CacheStorage & { default?: Cache } | undefined)?.default : undefined
+    ? c.env.PUBLIC_CACHE ?? (globalThis.caches as CacheStorage & { default?: Cache } | undefined)?.default : undefined
   url.searchParams.sort()
   const cacheKey = new Request(url)
   const hit = await edge?.match(cacheKey).catch(() => undefined)

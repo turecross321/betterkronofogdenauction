@@ -1,6 +1,9 @@
 node_modules/
 dist/
+dist-server/
 .wrangler/
 .backfill/
 .dev.vars
+.env
+data/
 *.log

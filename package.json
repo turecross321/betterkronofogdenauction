@@ -9,6 +9,8 @@
     "dev": "vite",
     "local": "node scripts/local.mjs",
     "build": "vite build",
+    "build:server": "vite build --config vite.server.config.ts",
+    "start:server": "node dist-server/index.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "backfill": "node scripts/backfill.ts",

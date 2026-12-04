@@ -17,12 +17,12 @@ export function scrapeUrl(path: string, origin = ORIGIN): URL {
   return url
 }
 
-export async function fetchSource(path: string, origin = ORIGIN): Promise<Response> {
+export async function fetchSource(path: string, origin = ORIGIN, signal = AbortSignal.timeout(8_000)): Promise<Response> {
   const url = scrapeUrl(path, origin)
   const response = await fetch(url, {
     headers: { 'User-Agent': 'auction-browser', 'Cache-Control': 'no-cache' },
     redirect: 'manual', // Workers reject 'error'; a 3xx fails the ok check below.
-    signal: AbortSignal.timeout(8_000),
+    signal,
   })
   if (!response.ok) throw new Error(`Upstream HTTP ${response.status}`)
   return response

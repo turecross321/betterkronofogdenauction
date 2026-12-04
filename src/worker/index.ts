@@ -78,11 +78,13 @@ let localTick: Promise<void> | undefined
 // Crawling gets three turns in eight, so a new round's lots appear within hours.
 const backgroundJobs = ['crawl', 'searches', 'digest', 'crawl', 'valuation', 'geocode', 'crawl', 'deals'] as const
 
-async function tick(env: Env, request: Scrape, scheduledAt: number) {
-  const external = !isLocal(env) || env.LOCAL_NO_SCRAPE !== '1'
+export async function tick(
+  env: Env, request: Scrape, scheduledAt: number,
+  { allJobs = isLocal(env), external = !isLocal(env) || env.LOCAL_NO_SCRAPE !== '1' } = {},
+) {
   // Keep the live bids and favourite mail on every tick. On the Worker, spread
   // the other bounded jobs across separate invocations to limit subrequests.
-  const job = isLocal(env) ? null : backgroundJobs[Math.floor(scheduledAt / MINUTE) % backgroundJobs.length]
+  const job = allJobs ? null : backgroundJobs[Math.floor(scheduledAt / MINUTE) % backgroundJobs.length]
   if (job === null || job === 'geocode') {
     try { await expireAccounts(env.DB, scheduledAt) }
     catch { console.error('Account expiry cleanup failed') }

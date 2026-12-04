@@ -75,7 +75,7 @@ export async function syncLive(db: D1Database, request: Scrape = scrape, now = D
       `).bind(observed, entries, END_JITTER),
       db.prepare(`
         DELETE FROM results WHERE item_id IN (
-          SELECT i.id FROM json_each(?2) live JOIN items i ON i.id = live.value WHERE i.status = 'active'
+          SELECT i.id FROM json_each(?2) live CROSS JOIN items i ON i.id = live.value WHERE i.status = 'active'
         ) AND ${gate}
       `).bind(observed, stillOpen),
       ...closeItems(db, observed, stillOpen),

@@ -1,0 +1,11 @@
+.git
+.dev.vars*
+.env*
+.wrangler
+.backfill
+node_modules
+data
+dist
+dist-server
+logs
+**/*.log
