@@ -1,6 +1,10 @@
 # Run on a Raspberry Pi
 
 Normal setup and automatic deployment live in the private `betterkronofogdenauction-deploy` repository: follow its README.
+With that setup, pushing to `main` tests the app, builds an ARM image and updates the Pi automatically. This needs the
+`DEPLOY_TOKEN` Actions secret in this repository; renew it before it expires. `node scripts/pi-setup.mjs`, run from your
+own computer, writes the Pi's settings and registers its runner over SSH.
+
 The steps below build the image on the Pi instead, without GitHub Actions.
 
 ## Install Docker
