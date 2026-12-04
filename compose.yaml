@@ -3,6 +3,8 @@ services:
     build: .
     environment:
       HOST: 0.0.0.0
+      # This Pi does not enforce container memory limits, so Node is also told to stay small.
+      NODE_OPTIONS: --max-old-space-size=384
       PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
       GMAIL_USER: ${GMAIL_USER:-}
       GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
