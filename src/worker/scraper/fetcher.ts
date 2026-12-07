@@ -8,6 +8,7 @@ export interface ScrapedResponse {
 }
 
 export type Scrape = (path: string) => Promise<ScrapedResponse>
+export type FetchThumbnail = (url: string) => Promise<Uint8Array | null>
 
 export function scrapeUrl(path: string, origin = ORIGIN): URL {
   const url = new URL(path, origin)
@@ -32,6 +33,20 @@ export const scrape: Scrape = async path => {
   const response = await fetchSource(path)
   const receivedAt = Date.now()
   return { text: await response.text(), receivedAt }
+}
+
+export async function fetchThumbnail(url: string, signal = AbortSignal.timeout(8_000)): Promise<Uint8Array | null> {
+  try {
+    const response = await fetchSource(url, IMAGE_ORIGIN, signal)
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.length < 4 || bytes.length > 40 * 1024 || bytes[0] !== 0xff || bytes[1] !== 0xd8
+      || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) {
+      return null
+    }
+    return bytes
+  } catch {
+    return null
+  }
 }
 
 export function auctionPath(endpoint: string, params: Record<string, string | number>): string {

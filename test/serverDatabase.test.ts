@@ -57,7 +57,7 @@ describe('SQLite migrations', () => {
       migrate(sqlite, resolve('migrations'))
       expect(sqlite.prepare("SELECT name FROM sqlite_schema WHERE name = 'items_facets'").get()).toBeTruthy()
       migrate(sqlite, resolve('migrations'))
-      expect(sqlite.prepare('SELECT COUNT(*) AS n FROM d1_migrations').get()?.n).toBe(11)
+      expect(sqlite.prepare('SELECT COUNT(*) AS n FROM d1_migrations').get()?.n).toBe(13)
     } finally { sqlite.close() }
   })
 

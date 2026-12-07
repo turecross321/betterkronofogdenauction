@@ -57,3 +57,5 @@ export interface ItemQuery {
   category?: string
   distance?: { from: Point; maxKm: number }
 }
+
+export interface Bid { at: number; amount: number }

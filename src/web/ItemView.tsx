@@ -9,6 +9,7 @@ import { fetchJson, navigate, updatedUrl } from './navigation'
 import { productType } from '../shared/productTypes'
 import { CardValuation, ValuationBox } from './Valuation'
 import { FavoriteMax, FavoriteStar } from './Favorites'
+import { PriceChart } from './PriceChart'
 import { distanceLabel, useHomePoint } from './homePoint'
 import { haversineKm } from '../shared/query'
 import { CarBlocketButton, CardVehicleActions, CarInfoButton, readVehicleName, RegistryButton, saveVehicleName,
@@ -329,6 +330,7 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
       </div>
     </div>
     <div className="detail-sections">
+      {item.bidHistory.length > 0 && <PriceChart bids={item.bidHistory} endedAt={item.endedAt} locale={locale} />}
       {item.vehicle && <section className="vehicle-summary">
         <h3>{t('vehicle')}</h3>
         <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />

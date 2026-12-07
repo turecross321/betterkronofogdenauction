@@ -79,6 +79,11 @@ WHERE items.auction_id = excluded.auction_id AND (
   ${updates.map(({ column, expression }) => `items.${column} IS NOT ${expression}`).join('\n  OR ')}
 );`)
 
+  if (detail?.images.length) {
+    statements.push(`INSERT OR IGNORE INTO item_images(item_id, position, url)
+SELECT i.id, img.key, img.value FROM items i, json_each(${literal(JSON.stringify(detail.images))}) AS img
+WHERE i.id = ${card.id} AND i.auction_id = ${literal(card.auctionId)};`)
+  }
   if (thumbnail) {
     statements.push(`INSERT OR IGNORE INTO thumbnails(item_id, content_type, data)
 SELECT id, 'image/jpeg', X'${thumbnail.toString('hex')}' FROM items

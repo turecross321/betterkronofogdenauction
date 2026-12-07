@@ -618,3 +618,17 @@ button.detail-photo:disabled { cursor: default; }
 /* Without a zero minimum, one long saved title widens the whole swipe page past the screen. */
 .swipe, .swipe-liked ul { grid-template-columns: minmax(0, 1fr); }
 .swipe > *, .swipe-liked li { min-width: 0; }
+
+.price-chart { position: relative; min-height: 200px; }
+.price-chart svg { display: block; touch-action: pan-y; }
+.price-chart text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.price-chart .end-value { fill: var(--ink); font-weight: 700; }
+.price-chart .grid { stroke: var(--line); }
+.price-chart .crosshair { stroke: var(--muted); }
+.price-chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.price-chart circle { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.chart-tooltip { position: absolute; top: 0; display: grid; padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); white-space: nowrap; pointer-events: none; font-size: .85rem; }
+.chart-tooltip span { color: var(--muted); }
+.price-history summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.price-history table { margin-top: 6px; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.price-history :is(th, td) { padding: 3px 18px 3px 0; text-align: left; }

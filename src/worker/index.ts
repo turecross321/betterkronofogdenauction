@@ -16,7 +16,7 @@ import { runGeocoding } from './jobs/geocode'
 import { MINUTE } from './jobs/queue'
 import { syncLive } from './jobs/syncLive'
 import { runValuations } from './jobs/valuate'
-import { scrape, type Scrape } from './scraper/fetcher'
+import { fetchThumbnail, scrape, type Scrape } from './scraper/fetcher'
 import { sharePage } from './sharePage'
 
 const app = new Hono<App>()
@@ -114,7 +114,7 @@ export async function tick(
     console.error('Digest job failed', error instanceof Error ? error.message : '')
   }
   try {
-    if (external && (job === null || job === 'crawl')) await crawl(env.DB, request)
+    if (external && (job === null || job === 'crawl')) await crawl(env.DB, request, Date.now, fetchThumbnail)
   } finally {
     try { if (job === null || job === 'geocode') await runGeocoding(env.DB, external) }
     catch (error) { console.error('Pickup geocoding job failed', error instanceof Error ? error.message : '') }

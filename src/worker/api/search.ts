@@ -3,7 +3,7 @@ import { defaultSort, sorts, statuses, warningTags, type Facet, type FeedDetail,
 import { expectedUrl, IMAGE_ORIGIN } from '../../shared/links'
 import { choice, currentPrice, displayPrice, filters, finalPrice, integer, InvalidQuery, statusFilter, visible } from './filters'
 import type { WarningTag } from '../../shared/description'
-import type { ItemEvent } from '../../shared/types'
+import type { ItemEvent, Bid } from '../../shared/types'
 import type { FavoriteItem } from '../../shared/planning'
 import { extractVehicleDetails } from '../../shared/vehicleDetails'
 import { objectPath, ORIGIN } from '../scraper/fetcher'
@@ -264,7 +264,13 @@ api.get('/items/:id', async c => {
     id: row.id, title: row.title, description: row.description, category_id: categoryId, leaf_category_id: leafCategoryId,
     regnr: row.regnr, warning_tags: row.warningTags,
   })
+  // Bids are listed by amount at the source; a later, lower proxy bid never became the price.
+  const { results: bids } = row.status === 'ended' ? await c.env.DB.prepare(
+    'SELECT bid_at AS at, amount FROM bid_history WHERE item_id = ? ORDER BY bid_at, amount DESC',
+  ).bind(row.id).all<Bid>() : { results: [] }
+  let highest = 0
   const detail: FeedDetail = {
+    bidHistory: bids.filter(bid => bid.amount > highest && (highest = bid.amount)),
     ...card(row), description: row.description, itemNumber, fees, shippingNote,
     estimate: estimateFromRow(value, row.startPrice), pickupGeocode: value.pickupGeocode,
     categoryIds: [...new Set([categoryId, leafCategoryId].filter(id => id !== null))],

@@ -9,6 +9,7 @@ export type CrawlJob = { kind: 'discover' }
   | { kind: 'map'; auctionId: string; page: number; filter: 'category' | 'county'; code: string }
   | { kind: 'detail'; id: number }
   | { kind: 'outcome'; id: number }
+  | { kind: 'bids'; id: number }
 
 export interface Lease {
   id: string
@@ -24,10 +25,11 @@ function jobId(job: CrawlJob): string {
     case 'map': return `map:${job.auctionId}:${job.filter}:${job.code}:${job.page}`
     case 'detail': return `detail:${job.id}`
     case 'outcome': return `outcome:${job.id}`
+    case 'bids': return `bids:${job.id}`
   }
 }
 
-const priority = { discover: 0, list: 1, map: 2, detail: 3, outcome: 2 }
+const priority = { discover: 0, list: 1, map: 2, detail: 3, outcome: 2, bids: 4 }
 
 export function enqueue(db: D1Database, jobs: CrawlJob[], now: number): D1PreparedStatement {
   return db.prepare(`

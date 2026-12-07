@@ -20,6 +20,7 @@ const publicTables = new Set([
   'items', 'item_images', 'jobs', 'sync_state', 'results', 'thumbnails', 'valuations', 'alert_items',
   'valuation_jobs', 'item_estimates', 'valuation_providers', 'auctionet_cache', 'tradera_requests',
   'pickup_places', 'geocode_state', 'alert_state', 'saved_search_ids', 'deal_alert_state', 'notification_leases',
+  'thumbnail_misses', 'bid_history',
   ...['items_fts', 'items_words'].flatMap(table => [table, ...['data', 'idx', 'docsize', 'config'].map(suffix => table + '_' + suffix)]),
 ])
 

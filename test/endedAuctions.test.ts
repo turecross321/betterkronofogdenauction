@@ -96,6 +96,9 @@ it('indexes existing titles, follows archive updates and accepts all console spe
     expect(stored()).toEqual({
       bid: 12345, final_price: 15000, first_seen: 42, ends_at: 99, status: 'closed', outcome: 'sold',
     })
+    expect(db.prepare('SELECT position, url FROM item_images WHERE item_id = 117027 ORDER BY position').all())
+      .toEqual(detail.images.map((url, position) => ({ position, url })))
+    expect(detail.images.length).toBeGreaterThan(1)
     db.exec(itemSql(card, { ...detail, outcome: 'unsold' }, null, null, endsAt, 102))
     db.exec(itemSql(card, null, null, null, endsAt, 103))
     expect(stored()).toMatchObject({ outcome: 'unsold', final_price: null, bid: 12345 })

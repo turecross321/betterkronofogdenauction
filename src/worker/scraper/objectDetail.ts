@@ -1,4 +1,4 @@
-import type { ItemEvent, ItemOutcome } from '../../shared/types'
+import type { Bid, ItemEvent, ItemOutcome } from '../../shared/types'
 import { stockholmDay, stockholmTime } from '../../shared/stockholm.ts'
 import { auctionCode, decodeEntities, imageBase, plainText } from './html.ts'
 
@@ -71,6 +71,37 @@ function parseOutcome(html: string, id: number): ItemOutcome {
   if (status === 'klubbslag') return 'sold'
   if (status === 'återropad') return 'unsold'
   return 'unknown'
+}
+
+const weekdayNames = 'söndag måndag tisdag onsdag torsdag fredag lördag'.split(' ')
+
+// The bid table gives a date, "Idag", "Igår" or a weekday within the past week, all in Swedish time.
+function bidTime(text: string, receivedAt: number): number | null {
+  const match = /^(\d{4}-\d\d-\d\d|\p{L}+(?: \p{L}+)?) ([01]\d|2[0-3]):([0-5]\d)$/u.exec(text)
+  if (!match) return null
+  const [, label, hours, minutes] = match
+  let day = label
+  if (!/^\d/.test(label)) {
+    const name = label.toLowerCase().replace(' ', '')
+    const today = new Date(stockholmDay(receivedAt))
+    const weekday = weekdayNames.indexOf(name)
+    const age = name === 'idag' ? 0 : name === 'igår' ? 1 : weekday < 0 ? null : (today.getUTCDay() - weekday + 7) % 7 || 7
+    if (age === null) return null
+    day = new Date(+today - age * 86_400_000).toISOString().slice(0, 10)
+  }
+  const [year, month, date] = day.split('-').map(Number)
+  // A time repeated or skipped by a clock change is read as winter time.
+  return stockholmTime(year, month, date, hours + ':' + minutes) ?? Date.UTC(year, month - 1, date, Number(hours) - 1, Number(minutes))
+}
+
+export function parseBids(html: string, receivedAt: number): Bid[] {
+  const table = /<h4\b[^>]*>Budgivning<\/h4>\s*(?:<small>)?\s*<table\b[^>]*>([^]*?)<\/table>/i.exec(html)?.[1] ?? ''
+  return [...table.matchAll(/<tr>\s*<td\b[^>]*>([^]*?)<\/td>\s*<td\b[^>]*>([^]*?)<\/td>\s*<\/tr>/gi)].flatMap(([, price, time]) => {
+    const amount = Number(/^([\d ]+) SEK$/.exec(plainText(price))?.[1].replaceAll(' ', ''))
+    // The closing starting price row has no time and is left out.
+    const at = bidTime(plainText(time), receivedAt)
+    return amount > 0 && at !== null ? [{ at, amount }] : []
+  })
 }
 
 export function parseObjectDetail(html: string, reference: number): ObjectDetail {
