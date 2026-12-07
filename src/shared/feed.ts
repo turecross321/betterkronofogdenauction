@@ -51,7 +51,7 @@ export interface FeedDetail extends FeedItem {
   shippingNote: string | null
   shippingOffered: boolean | null
   similarSales: SimilarSale[]
-  // How the price rose, oldest first. Empty until the lot has ended.
+  // How the price rose, oldest first.
   bidHistory: Bid[]
   // Geocoding state of the pickup place, or null when the lot names no pickup place.
   pickupGeocode: 'pending' | 'located' | 'missing' | 'failed' | null

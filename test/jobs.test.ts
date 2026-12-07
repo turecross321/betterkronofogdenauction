@@ -273,6 +273,18 @@ it('queues and crawls one job per tick and preserves records on a partial object
   expect(requests).toHaveLength(6)
 })
 
+it('records each new live price once, at the time it was first seen', async () => {
+  const bid = (amount: number) => live.replace("'116982','0','0'", `'116982','${amount} SEK','${amount}'`)
+  const first = clock
+  await sync(bid(3500))
+  clock += MINUTE
+  await sync(bid(3500))
+  clock += MINUTE
+  await sync(bid(4000))
+  expect(sqlite.prepare('SELECT amount, bid_at FROM bid_history WHERE item_id = 116982 ORDER BY amount').all())
+    .toEqual([{ amount: 3500, bid_at: first }, { amount: 4000, bid_at: clock }])
+})
+
 it('stores the bid history of a closed lot that queued for it', async () => {
   sqlite.exec(`INSERT INTO auctions(id) VALUES ('WEB');
     INSERT INTO items(id, auction_id, lot_number, status, first_seen, bid) VALUES (117027, 'WEB', 1, 'closed', 0, 15000);`)

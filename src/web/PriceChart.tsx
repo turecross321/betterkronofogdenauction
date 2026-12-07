@@ -14,7 +14,9 @@ function gridStep(max: number) {
 }
 
 // The price is held until the next bid, so it is drawn as steps rather than slopes.
-export function PriceChart({ bids, endedAt, locale }: { bids: Bid[]; endedAt: number | null; locale: Locale }) {
+export function PriceChart({ bids, endedAt, active: running, locale }: {
+  bids: Bid[]; endedAt: number | null; active: boolean; locale: Locale
+}) {
   const { t, money, number, date, timestamp } = locale
   const frame = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -27,7 +29,9 @@ export function PriceChart({ bids, endedAt, locale }: { bids: Bid[]; endedAt: nu
 
   const first = bids[0].at
   const last = bids[bids.length - 1]
-  const end = Math.max(endedAt ?? last.at, last.at)
+  // A running auction's line reaches the present.
+  const end = Math.max(endedAt ?? (running ? Date.now() : last.at), last.at)
+  const axis = date(first) === date(end) ? timestamp : date
   const step = gridStep(last.amount)
   const ceiling = Math.ceil(last.amount / step) * step
   const ticks = Array.from({ length: Math.round(ceiling / step) + 1 }, (_, i) => i * step)
@@ -63,8 +67,8 @@ export function PriceChart({ bids, endedAt, locale }: { bids: Bid[]; endedAt: nu
           <line className="grid" x1={left} x2={width - right} y1={y(value)} y2={y(value)} />
           <text x={left - 6} y={y(value) + 4} textAnchor="end">{short(value)}</text>
         </g>)}
-        <text x={left} y={height - 6}>{date(first)}</text>
-        <text x={width - right} y={height - 6} textAnchor="end">{date(end)}</text>
+        <text x={left} y={height - 6}>{axis(first)}</text>
+        <text x={width - right} y={height - 6} textAnchor="end">{axis(end)}</text>
         <path className="line" d={path} />
         {shown && <line className="crosshair" x1={x(shown.at)} x2={x(shown.at)} y1={top} y2={height - bottom} />}
         <circle cx={x(shown?.at ?? end)} cy={y(shown?.amount ?? last.amount)} r={4.5} />

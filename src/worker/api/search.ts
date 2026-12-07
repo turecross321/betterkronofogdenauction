@@ -265,9 +265,9 @@ api.get('/items/:id', async c => {
     regnr: row.regnr, warning_tags: row.warningTags,
   })
   // Bids are listed by amount at the source; a later, lower proxy bid never became the price.
-  const { results: bids } = row.status === 'ended' ? await c.env.DB.prepare(
+  const { results: bids } = await c.env.DB.prepare(
     'SELECT bid_at AS at, amount FROM bid_history WHERE item_id = ? ORDER BY bid_at, amount DESC',
-  ).bind(row.id).all<Bid>() : { results: [] }
+  ).bind(row.id).all<Bid>()
   let highest = 0
   const detail: FeedDetail = {
     bidHistory: bids.filter(bid => bid.amount > highest && (highest = bid.amount)),

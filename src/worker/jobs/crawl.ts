@@ -138,14 +138,15 @@ async function fetchDetail(request: Scrape, id: number, item: DetailTarget) {
 
 function saveBids(db: D1Database, id: number, html: string, at: number): D1PreparedStatement {
   return db.prepare(`
-    INSERT OR IGNORE INTO bid_history(item_id, amount, bid_at)
-    SELECT ?1, json_extract(value, '$.amount'), json_extract(value, '$.at') FROM json_each(?2)
+    INSERT INTO bid_history(item_id, amount, bid_at)
+    SELECT ?1, json_extract(value, '$.amount'), json_extract(value, '$.at') FROM json_each(?2) WHERE true
+    ON CONFLICT(item_id, amount) DO UPDATE SET bid_at = excluded.bid_at
   `).bind(id, JSON.stringify(parseBids(html, at)))
 }
 
 async function bidHistory(db: D1Database, request: Scrape, id: number, now: number): Promise<Work> {
   const item = await db.prepare(`
-    SELECT auction_id, lot_number, ends_at FROM items WHERE id = ? AND status = 'closed'
+    SELECT auction_id, lot_number, ends_at FROM items WHERE id = ? AND status IN ('active', 'closed')
   `).bind(id).first<DetailTarget>()
   if (!item) return { at: now, count: null, writes: [] }
   const { at, text } = await fetchDetail(request, id, item)
@@ -159,7 +160,7 @@ async function detail(db: D1Database, request: Scrape, id: number, now: number, 
     FROM items WHERE id = ?
   `).bind(id).first<DetailTarget & { detailed_at: number | null }>()
   if (!item || item.detailed_at !== null) return { at: now, count: null, writes: [] }
-  const { parsed, at } = await fetchDetail(request, id, item)
+  const { parsed, at, text } = await fetchDetail(request, id, item)
   const root = parsed.categories[0]?.id ?? null
   const leaf = parsed.categories.at(-1)?.id ?? null
   const { regnr, warningTags } = extractDescriptionMetadata(parsed.description)
@@ -177,6 +178,7 @@ async function detail(db: D1Database, request: Scrape, id: number, now: number, 
   `).bind(parsed.description, root, leaf, thumbnailUrl, parsed.viewing && JSON.stringify(parsed.viewing),
     parsed.pickup && JSON.stringify(parsed.pickup), parsed.fees, parsed.shippingNote,
     parsed.shippingOffered === null ? null : Number(parsed.shippingOffered), at, regnr, JSON.stringify(warningTags), id))
+  writes.push(saveBids(db, id, text, at))
   writes.push(db.prepare(`
     INSERT OR IGNORE INTO item_images(item_id, position, url)
     SELECT ?, key, value FROM json_each(?)

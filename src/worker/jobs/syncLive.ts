@@ -78,6 +78,12 @@ export async function syncLive(db: D1Database, request: Scrape = scrape, now = D
           SELECT i.id FROM json_each(?2) live CROSS JOIN items i ON i.id = live.value WHERE i.status = 'active'
         ) AND ${gate}
       `).bind(observed, stillOpen),
+      // A new price is timed when first seen. Reading the lot page later replaces that with the bid's own time.
+      db.prepare(`
+        INSERT OR IGNORE INTO bid_history(item_id, amount, bid_at)
+        SELECT i.id, i.bid, ?1 FROM json_each(?2) live CROSS JOIN items i ON i.id = json_extract(live.value, '$[0]')
+        WHERE i.bid > 0 AND ${gate}
+      `).bind(observed, entries),
       ...closeItems(db, observed, stillOpen),
       recordSuccess(db, 'live', observed, rows.length),
     ])

@@ -330,7 +330,8 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
       </div>
     </div>
     <div className="detail-sections">
-      {item.bidHistory.length > 0 && <PriceChart bids={item.bidHistory} endedAt={item.endedAt} locale={locale} />}
+      {item.bidHistory.length > 0 && <PriceChart bids={item.bidHistory}
+        endedAt={item.status === 'ended' ? item.endedAt : null} active={item.status === 'active'} locale={locale} />}
       {item.vehicle && <section className="vehicle-summary">
         <h3>{t('vehicle')}</h3>
         <VehicleFacts vehicle={item.vehicle} locale={locale} plate={plate} />
