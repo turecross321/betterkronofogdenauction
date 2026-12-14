@@ -1,3 +1,5 @@
+https://kronofogden.ture.fish
+
 # Auction overview
 
 Run `npm run local` from the checkout, then open <http://127.0.0.1:8787>. Use the project's Node version via fnm on Windows.
