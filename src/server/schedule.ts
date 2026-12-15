@@ -44,8 +44,12 @@ export async function schedule(env: Env, external: boolean, backup: () => void, 
       catch (error) { console.error('Scheduled jobs failed', error) }
     } else if (external) {
       try {
-        if (await due.bind(now).first() || (env.IMAGES && await pendingImages.bind(THUMBNAIL_ATTEMPTS, now - THUMBNAIL_RETRY_DELAY).first())) {
-          const timeout = () => AbortSignal.any([signal, AbortSignal.timeout(8_000)])
+        const timeout = () => AbortSignal.any([signal, AbortSignal.timeout(8_000)])
+        for (let step = 0; step < 20 && Date.now() < nextTick && !signal.aborted; step++) {
+          const checkAt = Date.now()
+          const hasDue = await due.bind(checkAt).first()
+          const hasMedia = !hasDue && env.IMAGES && await pendingImages.bind(THUMBNAIL_ATTEMPTS, checkAt - THUMBNAIL_RETRY_DELAY).first()
+          if (!hasDue && !hasMedia) break
           await crawl(env.DB, request, Date.now, url => fetchThumbnail(url, timeout()), env.IMAGES, url => fetchImage(url, timeout()))
         }
       } catch (error) { console.error('Crawl catch-up failed', error instanceof Error ? error.message : '') }

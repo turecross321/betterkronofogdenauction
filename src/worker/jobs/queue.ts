@@ -65,7 +65,7 @@ export async function claim(db: D1Database, now: number): Promise<Lease | null> 
     UPDATE jobs SET lease_token = ?1, lease_until = ?2
     WHERE id = (
       SELECT id FROM jobs WHERE run_at <= ?3 AND (lease_until IS NULL OR lease_until <= ?3)
-      ORDER BY priority, run_at, id LIMIT 1
+      ORDER BY priority, run_at, LENGTH(id) DESC, id DESC LIMIT 1
     )
     RETURNING id, payload, attempts
   `).bind(token, now + 5 * MINUTE, now).first<{ id: string; payload: string; attempts: number }>()

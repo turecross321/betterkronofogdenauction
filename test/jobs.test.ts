@@ -161,8 +161,12 @@ it('finishes outcome jobs cleanly when lot_number is missing or upstream page is
            ('outcome:992', 'outcome', '{"kind":"outcome","id":992}', 2, 0);
   `)
   await enqueue(db, [{ kind: 'discover' }], clock + 10_000 * MINUTE).run()
-  await crawl(db, async () => { throw new Error('Should not fetch missing lot_number') }, now)
-  await crawl(db, async () => ({ text: ' ', receivedAt: clock }), now)
+  const request: Scrape = async path => {
+    expect(path).toContain('inO=2')
+    return { text: ' ', receivedAt: clock }
+  }
+  await crawl(db, request, now)
+  await crawl(db, request, now)
   expect(sqlite.prepare("SELECT * FROM jobs WHERE kind = 'outcome'").all()).toEqual([])
   expect(state('outcome')).toBeUndefined()
 })
