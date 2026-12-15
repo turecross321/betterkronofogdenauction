@@ -237,7 +237,9 @@ select {
 .sync { margin: 0; color: var(--muted); font-size: .875rem; }
 .sync-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--muted); vertical-align: 1px; }
 .sync-dot.ok { background: var(--accent); }
+.sync-dot.busy { background: var(--accent); animation: sync-pulse 1.6s ease-in-out infinite; }
 .sync-dot.issue { background: var(--warning); }
+@keyframes sync-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
 html:has(dialog[open]) { overflow: hidden; }
 .detail-dialog { margin: auto; max-width: min(900px, calc(100% - 36px)); max-height: min(88dvh, 930px); width: 100%; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 17px; overscroll-behavior: contain; }

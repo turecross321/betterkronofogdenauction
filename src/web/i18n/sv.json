@@ -150,6 +150,7 @@
   "syncPending": "Väntar på första uppdateringen",
   "syncUnavailable": "Kunde inte kontrollera när listan uppdaterades",
   "syncFailure": "En uppdatering misslyckades",
+  "syncBacklog": "Hämtar uppgifter och bilder ({count} kvar)",
   "signIn": "Logga in",
   "signOut": "Logga ut",
   "confirmSignIn": "Logga in",

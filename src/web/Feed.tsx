@@ -148,15 +148,21 @@ function SyncIndicator({ locale }: { locale: Locale }) {
   const { t, recentTimestamp } = locale
   const status = useQuery({
     queryKey: ['sync'], queryFn: ({ signal }) => fetchJson<SyncStatus>('/api/status', signal),
-    refetchInterval: 60_000,
+    refetchInterval: query => {
+      const data = query.state.data
+      const backlog = (data?.queuedDetails ?? 0) + (data?.queuedOutcomes ?? 0) + (data?.pendingImages ?? 0)
+      return backlog > 0 ? 15_000 : 60_000
+    },
   })
   const last = Math.max(0, ...(status.data?.sync.map(source => source.last_success_at ?? 0) ?? []))
   const failures = status.data?.sync.reduce((sum, source) => sum + source.consecutive_failures, 0) ?? 0
+  const backlog = (status.data?.queuedDetails ?? 0) + (status.data?.queuedOutcomes ?? 0) + (status.data?.pendingImages ?? 0)
   if (status.isPending) return null
-  return <p className={failures || status.isError || !last ? 'sync' : 'sync healthy'} role="status">
-    <span className={`sync-dot ${failures || status.isError ? 'issue' : last ? 'ok' : ''}`} aria-hidden="true" />
+  return <p className={failures || status.isError || !last || backlog > 0 ? 'sync' : 'sync healthy'} role="status">
+    <span className={`sync-dot ${failures || status.isError ? 'issue' : backlog > 0 ? 'busy' : last ? 'ok' : ''}`} aria-hidden="true" />
     {last ? t('synced', { date: recentTimestamp(last) }) : !failures && !status.isError ? t('syncPending') : null}
-    {(status.isError || failures > 0) && <>{last > 0 && ' · '}{t(status.isError ? 'syncUnavailable' : 'syncFailure')}</>}
+    {!status.isError && backlog > 0 && <>{last > 0 && ' · '}{t('syncBacklog', { count: backlog })}</>}
+    {(status.isError || failures > 0) && <>{(last > 0 || backlog > 0) && ' · '}{t(status.isError ? 'syncUnavailable' : 'syncFailure')}</>}
   </p>
 }
 

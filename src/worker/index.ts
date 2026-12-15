@@ -58,12 +58,16 @@ app.route('/api', searchApi)
 
 app.get('/api/status', async c => {
   const db = c.env.DB
-  const [activeItems, sync, queuedDetails] = await Promise.all([
+  const [activeItems, sync, queuedDetails, queuedOutcomes, pendingImages] = await Promise.all([
     db.prepare("SELECT COUNT(*) AS count FROM items WHERE status = 'active'").first<number>('count'),
     db.prepare('SELECT source, last_success_at, consecutive_failures FROM sync_state ORDER BY source').all(),
     db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE kind = 'detail' AND attempts = 0").first<number>('count'),
+    db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE kind = 'outcome'").first<number>('count'),
+    c.env.IMAGES
+      ? db.prepare('SELECT COUNT(*) AS count FROM item_images WHERE downloaded = 0 AND attempts < 3').first<number>('count')
+      : Promise.resolve(0),
   ])
-  return c.json({ activeItems, queuedDetails, sync: sync.results }, 200, { 'Cache-Control': 'no-store' })
+  return c.json({ activeItems, queuedDetails, queuedOutcomes, pendingImages, sync: sync.results }, 200, { 'Cache-Control': 'no-store' })
 })
 
 let lastLocalRequestAt = 0

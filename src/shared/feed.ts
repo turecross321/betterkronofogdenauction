@@ -78,5 +78,8 @@ export interface Facet { id: string; name: string; count: number }
 export interface FeedFacets { categories: Facet[]; counties: Facet[] }
 export interface SyncStatus {
   activeItems: number
+  queuedDetails?: number
+  queuedOutcomes?: number
+  pendingImages?: number
   sync: { source: string; last_success_at: number | null; consecutive_failures: number }[]
 }

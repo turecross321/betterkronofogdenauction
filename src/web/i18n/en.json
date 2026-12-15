@@ -150,6 +150,7 @@
   "syncPending": "Waiting for the first update",
   "syncUnavailable": "Could not check when the list was updated",
   "syncFailure": "An update failed",
+  "syncBacklog": "Loading data & images ({count} left)",
   "signIn": "Sign in",
   "signOut": "Sign out",
   "confirmSignIn": "Sign in",
