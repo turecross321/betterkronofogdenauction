@@ -152,11 +152,22 @@ it('serves stored thumbnails, allows only the expected remote image host, and re
   expect((await request('/cdn-cgi/handler/scheduled', 'POST')).status).toBe(404)
   const detail = await request('/api/items/4')
   expect(await detail.json()).toMatchObject({
-    description: '<img src=x onerror=alert(1)>', images: [thumbnail], thumbnailUrl: '/api/items/4/thumbnail',
+    description: '<img src=x onerror=alert(1)>', images: ['/api/items/4/images/1'], thumbnailUrl: '/api/items/4/thumbnail',
     url: 'https://auktion.kronofogden.se/auk/w.object?inC=KFM&inA=round&inO=4', regnr: 'ABC12D',
     outcome: 'unknown', bid: 250, finalPrice: null,
     viewing: { text: 'Onsdag' }, pickup: { text: 'Fredag' }, warnings: ['untested'],
   })
+  const remoteImage = await request('/api/items/4/images/1')
+  expect(remoteImage.status).toBe(302)
+  expect(remoteImage.headers.get('Location')).toBe(thumbnail)
+  const storedBytes = Uint8Array.from([0xff, 0xd8, 0x01, 0xff, 0xd9])
+  const storedImage = await worker.fetch(new Request('https://worker.test/api/items/4/images/1'), {
+    DB: db, LOCAL_SYNC: '1',
+    IMAGES: { get: async () => storedBytes, put: async () => {}, has: async () => true },
+  }, {} as ExecutionContext)
+  expect(storedImage.status).toBe(200)
+  expect(storedImage.headers.get('Content-Type')).toBe('image/jpeg')
+  expect([...new Uint8Array(await storedImage.arrayBuffer())]).toEqual([0xff, 0xd8, 0x01, 0xff, 0xd9])
 })
 
 it('derives vehicle facts for existing rows in both API views', async () => {

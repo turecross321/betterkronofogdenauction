@@ -35,11 +35,11 @@ export const scrape: Scrape = async path => {
   return { text: await response.text(), receivedAt }
 }
 
-export async function fetchThumbnail(url: string, signal = AbortSignal.timeout(8_000)): Promise<Uint8Array | null> {
+async function fetchJpeg(url: string, maxBytes: number, signal: AbortSignal): Promise<Uint8Array | null> {
   try {
     const response = await fetchSource(url, IMAGE_ORIGIN, signal)
     const bytes = new Uint8Array(await response.arrayBuffer())
-    if (bytes.length < 4 || bytes.length > 40 * 1024 || bytes[0] !== 0xff || bytes[1] !== 0xd8
+    if (bytes.length < 4 || bytes.length > maxBytes || bytes[0] !== 0xff || bytes[1] !== 0xd8
       || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) {
       return null
     }
@@ -48,6 +48,12 @@ export async function fetchThumbnail(url: string, signal = AbortSignal.timeout(8
     return null
   }
 }
+
+export const fetchThumbnail = (url: string, signal = AbortSignal.timeout(8_000)): Promise<Uint8Array | null> =>
+  fetchJpeg(url, 40 * 1024, signal)
+
+export const fetchImage = (url: string, signal = AbortSignal.timeout(12_000)): Promise<Uint8Array | null> =>
+  fetchJpeg(url, 10 * 1024 * 1024, signal)
 
 export function auctionPath(endpoint: string, params: Record<string, string | number>): string {
   return `/auk/${endpoint}?${new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]))}`

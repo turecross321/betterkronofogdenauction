@@ -49,6 +49,7 @@ export interface ObjectDetail {
   lotNumber: number
   title: string
   outcome: ItemOutcome
+  finalPrice: number | null
   description: string | null
   images: string[]
   categories: { id: string; name: string }[]
@@ -64,13 +65,30 @@ const detailLink = new RegExp(`w2\\.ics\\?inC=KFM(?:&amp;|&)inA=(${auctionCode})
 const bidLink = new RegExp(`AddBid\\('(${auctionCode})','(\\d+)'\\)`)
 const endedDetailLink = new RegExp(`data-pin-url="https://KFM\\.auction2000\\.se/auk/w\\.object\\?inC=KFM(?:&amp;|&)inA=(${auctionCode})(?:&amp;|&)inO=(\\d+)"`, 'i')
 
-function parseOutcome(html: string, id: number): ItemOutcome {
-  // The lot-specific heading also occurs without bid_font. Its first text node precedes the price spans.
+function parseOutcome(html: string, id: number, bids: Bid[]): { outcome: ItemOutcome; finalPrice: number | null } {
+  // The lot-specific heading also occurs without bid_font. Strip rs_skip decoy spans before reading status and hammer price.
+  const block = new RegExp(`<h3\\b[^>]*\\bclass="(?:[^"]*\\s)?bid_txt_${id}(?:\\s[^"]*)?"[^>]*>([^]*?)<\\/h3>`, 'i').exec(html)?.[1]
+  if (block) {
+    const clean = plainText(block.replace(/<span\b[^>]*\brs_skip\b[^>]*>[^]*?<\/span>/gi, ' '))
+    const lower = clean.toLowerCase()
+    if (lower.startsWith('klubbslag')) {
+      const match = /([\d ]+)\s*SEK\b/i.exec(clean)
+      const parsed = match ? Number(match[1].replaceAll(' ', '')) : 0
+      const highestBid = bids.reduce((max, bid) => Math.max(max, bid.amount), 0)
+      const finalPrice = parsed > 0 ? parsed : highestBid > 0 ? highestBid : null
+      return { outcome: 'sold', finalPrice }
+    }
+    if (lower.startsWith('återropad')) return { outcome: 'unsold', finalPrice: null }
+    return { outcome: 'unknown', finalPrice: null }
+  }
   const heading = new RegExp(`<h3\\b[^>]*\\bclass="(?:[^"]*\\s)?bid_txt_${id}(?:\\s[^"]*)?"[^>]*>\\s*(?:<span\\b[^>]*>)?([^<]*)`, 'i')
   const status = decodeEntities(heading.exec(html)?.[1] ?? '').trim().toLowerCase()
-  if (status === 'klubbslag') return 'sold'
-  if (status === 'återropad') return 'unsold'
-  return 'unknown'
+  if (status === 'klubbslag') {
+    const highestBid = bids.reduce((max, bid) => Math.max(max, bid.amount), 0)
+    return { outcome: 'sold', finalPrice: highestBid > 0 ? highestBid : null }
+  }
+  if (status === 'återropad') return { outcome: 'unsold', finalPrice: null }
+  return { outcome: 'unknown', finalPrice: null }
 }
 
 const weekdayNames = 'söndag måndag tisdag onsdag torsdag fredag lördag'.split(' ')
@@ -130,9 +148,11 @@ export function parseObjectDetail(html: string, reference: number): ObjectDetail
   const fees = sections.get('avgifter')
   const images = [...new Set([...html.matchAll(detailImage)]
     .filter(([, auctionId, objectId]) => auctionId === lot[1] && Number(objectId) === id).map(([url]) => url))]
+  const bids = parseBids(html, reference)
+  const { outcome, finalPrice } = parseOutcome(html, id, bids)
   return {
     id, auctionId: lot[1], lotNumber: Number(lot[2]), title, description, images, categories,
-    outcome: parseOutcome(html, id),
+    outcome, finalPrice,
     viewing: viewing ? parseItemEvent(viewing, reference) : null,
     pickup: pickup ? parseItemEvent(pickup, reference) : null,
     fees: fees ? plainText(fees) : null, shippingNote, shippingOffered,

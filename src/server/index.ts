@@ -7,6 +7,7 @@ import { staticAssets } from './assets'
 import { dailyBackup } from './backup'
 import { bindDatabase, openDatabase } from './database'
 import { httpServer } from './http'
+import { fileImageStore } from './images'
 import { migrate } from './migrations'
 import { schedule } from './schedule'
 import { gmailSocket } from './smtp'
@@ -30,6 +31,7 @@ const env: Env = {
   CONTACT_EMAIL, INVITED_EMAILS, MAX_ACCOUNTS,
   DB: bindDatabase(sqlite),
   ASSETS: assets,
+  IMAGES: fileImageStore(join(directory, 'images')),
   SMTP_CONNECT: gmailSocket,
   PUBLIC_RATE_LIMIT: rateLimiter(30, 60_000),
   LOGIN_RATE_LIMIT: rateLimiter(8, 60_000),

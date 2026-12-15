@@ -2,7 +2,7 @@ export const MINUTE = 60_000
 export const LIST_INTERVAL = 30 * MINUTE
 export const MAPPING_INTERVAL = 24 * 60 * MINUTE
 export const OUTCOME_DELAY = 2 * MINUTE
-export const OUTCOME_ATTEMPTS = 5
+export const OUTCOME_ATTEMPTS = 12
 
 export type CrawlJob = { kind: 'discover' }
   | { kind: 'list'; auctionId: string; page: number }

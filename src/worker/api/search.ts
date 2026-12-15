@@ -6,7 +6,7 @@ import type { WarningTag } from '../../shared/description'
 import type { ItemEvent, Bid } from '../../shared/types'
 import type { FavoriteItem } from '../../shared/planning'
 import { extractVehicleDetails } from '../../shared/vehicleDetails'
-import { objectPath, ORIGIN } from '../scraper/fetcher'
+import { fetchImage, objectPath, ORIGIN } from '../scraper/fetcher'
 import type { App } from './auth'
 import { traderaEnabled } from '../valuation/tradera'
 import { estimateFromRow, parseBasis, valuationFields, valuationJoins, type EstimateRow } from '../valuation/view'
@@ -59,7 +59,7 @@ const cardColumns = `i.id, i.lot_number AS lotNumber, i.title, i.first_seen AS f
   p.address AS pickupAddress, p.lat, p.lng,
   i.description, root.name AS rootCategory, leaf.name AS leafCategory,
   EXISTS (SELECT 1 FROM thumbnails WHERE item_id = i.id) AS hasBlob,
-  (SELECT json_group_array(url ORDER BY position) FROM item_images WHERE item_id = i.id) AS images`
+  (SELECT json_group_array(json_array(position, url) ORDER BY position) FROM item_images WHERE item_id = i.id) AS images`
 const categoryJoins = 'LEFT JOIN categories root ON root.id = i.category_id LEFT JOIN categories leaf ON leaf.id = i.leaf_category_id'
 const placeJoins = 'LEFT JOIN locations l ON l.id = i.location_id LEFT JOIN pickup_places p ON p.id = i.pickup_place_id'
 
@@ -71,7 +71,8 @@ function card({ warningTags: encodedWarnings, hasBlob, thumbnailUrl, description
     pickupPoint: lat === null || lng === null ? null : { lat, lng },
     vehicle: extractVehicleDetails(row.title, description, [rootCategory, leafCategory], row.regnr),
     thumbnailUrl: hasBlob || expectedUrl(thumbnailUrl, IMAGE_ORIGIN) ? `/api/items/${row.id}/thumbnail` : null,
-    images: (JSON.parse(images) as string[]).flatMap(image => expectedUrl(image, IMAGE_ORIGIN) ?? []),
+    images: (JSON.parse(images) as [number, string][]).flatMap(([position, image]) =>
+      expectedUrl(image, IMAGE_ORIGIN) ? [`/api/items/${row.id}/images/${position}`] : []),
   }
 }
 
@@ -299,6 +300,37 @@ api.get('/items/:id/thumbnail', async c => {
   const url = expectedUrl(row?.url ?? null, IMAGE_ORIGIN)
   if (url) return new Response(null, { status: 302, headers: { ...cache, Location: url } })
   return c.notFound()
+})
+
+api.get('/items/:id/images/:position', async c => {
+  const id = integer(c.req.param('id'))
+  const position = integer(c.req.param('position'))
+  const row = await c.env.DB.prepare(`
+    SELECT img.url FROM item_images img JOIN items i ON i.id = img.item_id
+    WHERE img.item_id = ? AND img.position = ? AND ${visible}
+  `).bind(id, position).first<{ url: string }>()
+  if (!row) return c.notFound()
+  const url = expectedUrl(row.url, IMAGE_ORIGIN)
+  if (!url) return c.notFound()
+  if (c.env.IMAGES) {
+    const stored = await c.env.IMAGES.get(id, position)
+    if (stored) {
+      return new Response(new Uint8Array(stored), { headers: {
+        'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff',
+      } })
+    }
+    const bytes = await fetchImage(url)
+    if (bytes) {
+      await c.env.IMAGES.put(id, position, bytes)
+      await c.env.DB.prepare('UPDATE item_images SET downloaded = 1 WHERE item_id = ? AND position = ?')
+        .bind(id, position).run().catch(() => {})
+      return new Response(new Uint8Array(bytes), { headers: {
+        'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff',
+      } })
+    }
+    return c.notFound()
+  }
+  return new Response(null, { status: 302, headers: { ...cache, Location: url } })
 })
 
 export { api as searchApi }

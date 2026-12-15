@@ -67,15 +67,17 @@ describe('saved auction pages', () => {
     expect(detail).not.toHaveProperty('startPrice')
   })
 
-  it.each(['sold', 'unsold'] as const)('reads the %s status heading without reading prices', outcome => {
+  it.each(['sold', 'unsold'] as const)('reads the %s status heading and final price', outcome => {
     const source = fixture(`object-detail-${outcome}.html`)
     const detail = parseObjectDetail(source, reference)
     expect(detail.outcome).toBe(outcome)
-    expect(detail).not.toHaveProperty('finalPrice')
+    expect(detail.finalPrice).toBe(outcome === 'sold' ? 3000 : null)
     if (outcome === 'unsold') {
       expect(parseObjectDetail(source.replace('Återropad', '&Aring;terropad'), reference).outcome).toBe('unsold')
     }
-    expect(parseObjectDetail(source.replace(`bid_txt_${detail.id}`, 'bid_txt_1'), reference).outcome).toBe('unknown')
+    expect(parseObjectDetail(source.replace(`bid_txt_${detail.id}`, 'bid_txt_1'), reference)).toMatchObject({
+      outcome: 'unknown', finalPrice: null,
+    })
   })
 })
 

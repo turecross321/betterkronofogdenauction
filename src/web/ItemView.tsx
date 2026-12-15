@@ -264,7 +264,8 @@ function Detail({ item, locale, language, account }: { item: FeedDetail; locale:
     setNameDraft(value)
     saveVehicleName(item.id, value ? cleanVehicleName(value, item.regnr) || null : null)
   }
-  const images = item.images.flatMap(src => expectedUrl(src, IMAGE_ORIGIN) ?? [])
+  const images = item.images.flatMap(src =>
+    /^\/api\/items\/\d+\/images\/\d+$/.test(src) ? [src] : expectedUrl(src, IMAGE_ORIGIN) ?? [])
   const auction = expectedUrl(item.url, AUCTION_ORIGIN)
   const photo = (number: number) => t('photo', { number: number + 1, total: images.length })
   const sections: [Message, string | null][] = [

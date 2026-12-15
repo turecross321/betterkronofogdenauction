@@ -1,8 +1,15 @@
 import { emailAddress, smtpMailer, type Mailer, type SmtpSocket } from './mail/smtp'
 
+export interface ImageStore {
+  get(itemId: number, position: number): Promise<Uint8Array | null>
+  put(itemId: number, position: number, bytes: Uint8Array): Promise<void>
+  has(itemId: number, position: number): Promise<boolean>
+}
+
 export interface Env {
   DB: D1Database
   ASSETS?: Pick<Fetcher, 'fetch'>
+  IMAGES?: ImageStore
   PUBLIC_CACHE?: Pick<Cache, 'match' | 'put'>
   SMTP_CONNECT?: () => SmtpSocket
   LOCAL_SYNC?: string

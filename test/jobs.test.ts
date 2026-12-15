@@ -112,7 +112,7 @@ async function closeFixtureLot(outcome: 'sold' | 'unsold') {
   return { id, page, job: () => sqlite.prepare('SELECT * FROM jobs WHERE id = ?').get(`outcome:${id}`) }
 }
 
-it.each(['sold', 'unsold'] as const)('rechecks a closed lot and records %s without using its last bid as price', async outcome => {
+it.each(['sold', 'unsold'] as const)('rechecks a closed lot and records %s with its confirmed hammer price', async outcome => {
   const { id, page, job } = await closeFixtureLot(outcome)
   expect(item(id)).toMatchObject({ status: 'closed', outcome: 'unknown', bid: 3500 })
   let requests = 0
@@ -130,12 +130,13 @@ it.each(['sold', 'unsold'] as const)('rechecks a closed lot and records %s witho
   await crawl(db, request, now)
   expect(job()).toBeUndefined()
   expect(requests).toBe(2)
-  expect(item(id)).toMatchObject({ outcome, bid: 3500, final_price: null })
+  expect(item(id)).toMatchObject({ outcome, bid: 3500, final_price: outcome === 'sold' ? 3000 : null })
   expect(sqlite.prepare('SELECT final_price FROM results WHERE item_id = ?').get(id)).toEqual({ final_price: null })
 })
 
 it('stops rechecking a lot when its outcome never becomes final', async () => {
   const { id, page, job } = await closeFixtureLot('sold')
+  sqlite.prepare("UPDATE jobs SET run_at = ? WHERE id = 'discover'").run(clock + 10_000 * MINUTE)
   let requests = 0
   for (let attempt = 0; attempt < OUTCOME_ATTEMPTS; attempt++) {
     clock = Number(job()!.run_at)
@@ -147,6 +148,23 @@ it('stops rechecking a lot when its outcome never becomes final', async () => {
   expect(job()).toBeUndefined()
   expect(requests).toBe(OUTCOME_ATTEMPTS)
   expect(item(id)).toMatchObject({ outcome: 'unknown', final_price: null })
+})
+
+it('finishes outcome jobs cleanly when lot_number is missing or upstream page is gone', async () => {
+  sqlite.exec(`
+    INSERT INTO auctions(id) VALUES ('WEB');
+    INSERT INTO items(id, auction_id, lot_number, ends_at, first_seen, status, outcome)
+    VALUES (991, 'WEB', NULL, 1000, 0, 'closed', 'unknown'),
+           (992, 'WEB', 2, 1000, 0, 'closed', 'unknown');
+    INSERT INTO jobs(id, kind, payload, priority, run_at)
+    VALUES ('outcome:991', 'outcome', '{"kind":"outcome","id":991}', 2, 0),
+           ('outcome:992', 'outcome', '{"kind":"outcome","id":992}', 2, 0);
+  `)
+  await enqueue(db, [{ kind: 'discover' }], clock + 10_000 * MINUTE).run()
+  await crawl(db, async () => { throw new Error('Should not fetch missing lot_number') }, now)
+  await crawl(db, async () => ({ text: ' ', receivedAt: clock }), now)
+  expect(sqlite.prepare("SELECT * FROM jobs WHERE kind = 'outcome'").all()).toEqual([])
+  expect(state('outcome')).toBeUndefined()
 })
 
 it('queues legacy live closes through the migration and preserves an existing job', async () => {
@@ -260,7 +278,7 @@ it('queues and crawls one job per tick and preserves records on a partial object
   expect(await detail.json()).toMatchObject({
     categoryIds: ['010', '1395585'], location: { county: 'BD' }, shippingOffered: false,
     url: 'https://auktion.kronofogden.se/auk/w.object?inC=KFM&inA=20261109_1028&inO=1',
-    images: Array.from({ length: 9 }, (_, i) => expect.stringContaining(`116982_${i + 1}.jpg`)),
+    images: Array.from({ length: 9 }, (_, i) => `/api/items/116982/images/${i}`),
   })
 
   const before = sqlite.prepare('SELECT * FROM items ORDER BY id').all()

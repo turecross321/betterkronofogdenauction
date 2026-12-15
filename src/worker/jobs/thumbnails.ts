@@ -1,3 +1,4 @@
+import type { ImageStore } from '../environment'
 import type { FetchThumbnail } from '../scraper/fetcher'
 import { MINUTE } from './queue'
 
@@ -45,4 +46,41 @@ export async function catchUpThumbnail(db: D1Database, load: FetchThumbnail, now
     db.prepare('DELETE FROM thumbnail_misses WHERE item_id = ?').bind(item.id),
   ])
   return true
+}
+
+export async function catchUpImages(
+  db: D1Database, imageStore: ImageStore, loadImage: FetchThumbnail, now: number, limit = 5,
+): Promise<number> {
+  const { results } = await db.prepare(`
+    SELECT item_id, position, url FROM item_images
+    WHERE downloaded = 0 AND attempts < ?1 AND (last_attempt_at IS NULL OR last_attempt_at <= ?2)
+    ORDER BY item_id DESC, position ASC LIMIT ?3
+  `).bind(THUMBNAIL_ATTEMPTS, now - THUMBNAIL_RETRY_DELAY, limit).all<{
+    item_id: number; position: number; url: string
+  }>()
+  if (!results.length) return 0
+  let saved = 0
+  const writes: D1PreparedStatement[] = []
+  for (const row of results) {
+    if (await imageStore.has(row.item_id, row.position)) {
+      writes.push(db.prepare('UPDATE item_images SET downloaded = 1 WHERE item_id = ? AND position = ?')
+        .bind(row.item_id, row.position))
+      saved++
+      continue
+    }
+    const bytes = await loadImage(row.url)
+    if (bytes) {
+      await imageStore.put(row.item_id, row.position, bytes)
+      writes.push(db.prepare('UPDATE item_images SET downloaded = 1 WHERE item_id = ? AND position = ?')
+        .bind(row.item_id, row.position))
+      saved++
+    } else {
+      writes.push(db.prepare(`
+        UPDATE item_images SET attempts = attempts + 1, last_attempt_at = ?
+        WHERE item_id = ? AND position = ?
+      `).bind(now, row.item_id, row.position))
+    }
+  }
+  if (writes.length) await db.batch(writes)
+  return saved
 }
